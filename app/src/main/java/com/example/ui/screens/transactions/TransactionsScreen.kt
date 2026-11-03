@@ -66,6 +66,7 @@ fun TransactionsScreen(
     onAddTransactionClick: () -> Unit,
     onOpenCalendar: () -> Unit = {}
 ) {
+    val strings = com.example.util.LocalAppStrings.current
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedTypeFilter by remember { mutableStateOf("ALL") } // "ALL", "INCOME", "EXPENSE"
@@ -215,12 +216,12 @@ fun TransactionsScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("খাত, বিবরণ, টাকা বা মাধ্যম দিয়ে খুঁজুন...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "সার্চ") },
+                    placeholder = { Text(strings.searchTransactionsPlaceholder) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = strings.search) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "মুছুন")
+                                Icon(Icons.Default.Clear, contentDescription = strings.close)
                             }
                         } else {
                             IconButton(
@@ -229,7 +230,7 @@ fun TransactionsScreen(
                             ) {
                                 Icon(
                                     Icons.Default.Mic,
-                                    contentDescription = "ভয়েস ইনপুট",
+                                    contentDescription = strings.voiceInputBtn,
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -254,7 +255,7 @@ fun TransactionsScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.CalendarMonth,
-                        contentDescription = "ক্যালেন্ডার ভিউ",
+                        contentDescription = strings.calendarTitle,
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -272,7 +273,7 @@ fun TransactionsScreen(
                 FilledTonalButton(
                     onClick = {
                         if (filteredList.isEmpty()) {
-                            Toast.makeText(context, "এক্সপোর্ট করার মতো কোনো লেনদেন নেই", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "No transactions to export", Toast.LENGTH_SHORT).show()
                             return@FilledTonalButton
                         }
                         val file = ExportHelper.exportToExcelCsv(
@@ -285,10 +286,10 @@ fun TransactionsScreen(
                                 context = context,
                                 file = file,
                                 mimeType = "text/csv",
-                                title = "Money Manager BD — লেনদেনের CSV রিপোর্ট"
+                                title = "Money Manager BD — CSV Report"
                             )
                         } else {
-                            Toast.makeText(context, "CSV ফাইল তৈরিতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Export error", Toast.LENGTH_SHORT).show()
                         }
                     },
                     shape = RoundedCornerShape(10.dp),
@@ -303,7 +304,7 @@ fun TransactionsScreen(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("CSV এক্সপোর্ট", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(strings.excelBackup, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
 
                 // Import CSV Button
@@ -323,7 +324,7 @@ fun TransactionsScreen(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("CSV ইম্পোর্ট", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(strings.restoreBackup, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
 
@@ -337,12 +338,12 @@ fun TransactionsScreen(
                 FilterChip(
                     selected = selectedTypeFilter == "ALL",
                     onClick = { selectedTypeFilter = "ALL" },
-                    label = { Text("সকল (${transactions.size})") }
+                    label = { Text("${strings.filterAll} (${transactions.size})") }
                 )
                 FilterChip(
                     selected = selectedTypeFilter == "INCOME",
                     onClick = { selectedTypeFilter = "INCOME" },
-                    label = { Text("আয়") },
+                    label = { Text(strings.filterIncome) },
                     leadingIcon = {
                         Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = IncomeGreen)
                     }
@@ -350,7 +351,7 @@ fun TransactionsScreen(
                 FilterChip(
                     selected = selectedTypeFilter == "EXPENSE",
                     onClick = { selectedTypeFilter = "EXPENSE" },
-                    label = { Text("ব্যয়") },
+                    label = { Text(strings.filterExpense) },
                     leadingIcon = {
                         Icon(Icons.Default.ArrowDownward, contentDescription = null, tint = ExpenseRed)
                     }

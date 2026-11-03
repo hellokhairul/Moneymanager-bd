@@ -28,6 +28,7 @@ fun HeroBalanceCard(
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit
 ) {
+    val strings = com.example.util.LocalAppStrings.current
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
@@ -56,7 +57,7 @@ fun HeroBalanceCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "বর্তমান মোট ব্যালেন্স",
+                        text = strings.totalBalance,
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
@@ -76,7 +77,7 @@ fun HeroBalanceCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ChevronLeft,
-                                contentDescription = "পূর্ববর্তী মাস",
+                                contentDescription = "Prev",
                                 tint = Color.White
                             )
                         }
@@ -93,7 +94,7 @@ fun HeroBalanceCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ChevronRight,
-                                contentDescription = "পরবর্তী মাস",
+                                contentDescription = "Next",
                                 tint = Color.White
                             )
                         }
@@ -121,7 +122,7 @@ fun HeroBalanceCard(
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = if (balance >= 0) "আর্থিক অবস্থা ইতিবাচক ও স্থিতিশীল" else "সতর্কতা: বর্তমান ব্যালেন্স ঋণাত্মক!",
+                    text = if (balance >= 0) strings.financialPositive else strings.financialWarning,
                     color = if (balance >= 0) EmeraldSecondaryDark else Color(0xFFFCA5A5),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium

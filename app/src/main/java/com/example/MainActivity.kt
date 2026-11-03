@@ -42,6 +42,8 @@ import com.example.ui.screens.wallets.WalletsScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.AuthViewModel
 import com.example.ui.viewmodel.MoneyManagerViewModel
+import com.example.util.LocalAppStrings
+import com.example.util.getAppStrings
 
 enum class AuthScreenState {
     LOGIN,
@@ -81,6 +83,7 @@ class MainActivity : FragmentActivity() {
             val context = this
             val prefs = remember { AppPreferences(context) }
             var darkModePref by remember { mutableStateOf(prefs.darkMode) }
+            var currentLanguage by remember { mutableStateOf(prefs.appLanguage) }
 
             val systemDark = isSystemInDarkTheme()
             val isDark = when (darkModePref) {
@@ -89,74 +92,88 @@ class MainActivity : FragmentActivity() {
                 else -> systemDark
             }
 
-            MyApplicationTheme(darkTheme = isDark) {
-                val authViewModel: AuthViewModel = viewModel()
-                val moneyManagerViewModel: MoneyManagerViewModel = viewModel()
+            val appStrings = remember(currentLanguage) { getAppStrings(currentLanguage) }
 
-                val authState by authViewModel.uiState.collectAsState()
-                var authScreenState by remember { mutableStateOf(AuthScreenState.LOGIN) }
+            CompositionLocalProvider(LocalAppStrings provides appStrings) {
+                MyApplicationTheme(darkTheme = isDark) {
+                    val authViewModel: AuthViewModel = viewModel()
+                    val moneyManagerViewModel: MoneyManagerViewModel = viewModel()
 
-                LaunchedEffect(authState.currentUser?.mobile) {
-                    authState.currentUser?.mobile?.let { mobile ->
-                        moneyManagerViewModel.userMobileFlow.value = mobile
-                    }
-                }
+                    val authState by authViewModel.uiState.collectAsState()
+                    var authScreenState by remember { mutableStateOf(AuthScreenState.LOGIN) }
 
-                if (!authState.isAuthenticated) {
-                    when (authScreenState) {
-                        AuthScreenState.LOGIN -> {
-                            LoginScreen(
-                                authViewModel = authViewModel,
-                                uiState = authState,
-                                onNavigateToSignUp = { authScreenState = AuthScreenState.SIGNUP },
-                                onNavigateToResetPin = { authScreenState = AuthScreenState.RESET_PIN }
-                            )
-                        }
-                        AuthScreenState.SIGNUP -> {
-                            BackHandler { authScreenState = AuthScreenState.LOGIN }
-                            SignUpScreen(
-                                authViewModel = authViewModel,
-                                uiState = authState,
-                                onNavigateToLogin = { authScreenState = AuthScreenState.LOGIN }
-                            )
-                        }
-                        AuthScreenState.RESET_PIN -> {
-                            BackHandler { authScreenState = AuthScreenState.LOGIN }
-                            ResetPinScreen(
-                                authViewModel = authViewModel,
-                                uiState = authState,
-                                onNavigateToLogin = { authScreenState = AuthScreenState.LOGIN }
-                            )
+                    LaunchedEffect(authState.currentUser?.mobile) {
+                        authState.currentUser?.mobile?.let { mobile ->
+                            moneyManagerViewModel.userMobileFlow.value = mobile
                         }
                     }
-                } else if (authState.isAppLocked) {
-                    AppLockScreen(
-                        authViewModel = authViewModel,
-                        userName = authState.currentUser?.name ?: "ব্যবহারকারী",
-                        onBiometricTrigger = {
-                            if (SecurityHelper.canAuthenticateWithBiometrics(context)) {
-                                SecurityHelper.authenticateWithBiometrics(
-                                    activity = context,
-                                    onSuccess = { authViewModel.unlockWithBiometrics() },
-                                    onError = { /* handled gracefully */ }
+
+                    if (!authState.isAuthenticated) {
+                        when (authScreenState) {
+                            AuthScreenState.LOGIN -> {
+                                LoginScreen(
+                                    authViewModel = authViewModel,
+                                    uiState = authState,
+                                    onNavigateToSignUp = { authScreenState = AuthScreenState.SIGNUP },
+                                    onNavigateToResetPin = { authScreenState = AuthScreenState.RESET_PIN }
                                 )
                             }
-                        },
-                        onLogout = { authViewModel.logout() }
-                    )
-                } else {
-                    // Main App UI
-                    MainMoneyManagerContent(
-                        activity = context,
-                        authViewModel = authViewModel,
-                        moneyViewModel = moneyManagerViewModel,
-                        isDark = isDark,
-                        onThemeToggle = {
-                            val nextMode = if (isDark) "LIGHT" else "DARK"
-                            darkModePref = nextMode
-                            prefs.darkMode = nextMode
+                            AuthScreenState.SIGNUP -> {
+                                BackHandler { authScreenState = AuthScreenState.LOGIN }
+                                SignUpScreen(
+                                    authViewModel = authViewModel,
+                                    uiState = authState,
+                                    onNavigateToLogin = { authScreenState = AuthScreenState.LOGIN }
+                                )
+                            }
+                            AuthScreenState.RESET_PIN -> {
+                                BackHandler { authScreenState = AuthScreenState.LOGIN }
+                                ResetPinScreen(
+                                    authViewModel = authViewModel,
+                                    uiState = authState,
+                                    onNavigateToLogin = { authScreenState = AuthScreenState.LOGIN }
+                                )
+                            }
                         }
-                    )
+                    } else if (authState.isAppLocked) {
+                        AppLockScreen(
+                            authViewModel = authViewModel,
+                            userName = authState.currentUser?.name ?: "ব্যবহারকারী",
+                            onBiometricTrigger = {
+                                if (SecurityHelper.canAuthenticateWithBiometrics(context)) {
+                                    SecurityHelper.authenticateWithBiometrics(
+                                        activity = context,
+                                        onSuccess = { authViewModel.unlockWithBiometrics() },
+                                        onError = { /* handled gracefully */ }
+                                    )
+                                }
+                            },
+                            onLogout = { authViewModel.logout() }
+                        )
+                    } else {
+                        // Main App UI
+                        MainMoneyManagerContent(
+                            activity = context,
+                            authViewModel = authViewModel,
+                            moneyViewModel = moneyManagerViewModel,
+                            isDark = isDark,
+                            currentLanguage = currentLanguage,
+                            onLanguageToggle = {
+                                val next = if (currentLanguage == "en") "bn" else "en"
+                                currentLanguage = next
+                                prefs.appLanguage = next
+                            },
+                            onLanguageChange = { newLang ->
+                                currentLanguage = newLang
+                                prefs.appLanguage = newLang
+                            },
+                            onThemeToggle = {
+                                val nextMode = if (isDark) "LIGHT" else "DARK"
+                                darkModePref = nextMode
+                                prefs.darkMode = nextMode
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -169,6 +186,9 @@ fun MainMoneyManagerContent(
     authViewModel: AuthViewModel,
     moneyViewModel: MoneyManagerViewModel,
     isDark: Boolean,
+    currentLanguage: String = "en",
+    onLanguageToggle: () -> Unit = {},
+    onLanguageChange: (String) -> Unit = {},
     onThemeToggle: () -> Unit
 ) {
     val authState by authViewModel.uiState.collectAsState()
@@ -205,7 +225,9 @@ fun MainMoneyManagerContent(
                 title = "Money Manager BD",
                 syncState = syncState,
                 isDarkTheme = isDark,
+                currentLanguage = currentLanguage,
                 onSyncClick = { moneyViewModel.syncWithCloud() },
+                onLanguageToggle = onLanguageToggle,
                 onCalculatorClick = { showCalculator = true },
                 onThemeToggle = onThemeToggle,
                 onProfileClick = { currentTab = BottomNavTab.BUDGET_SETTINGS },
@@ -337,6 +359,8 @@ fun MainMoneyManagerContent(
                                 authViewModel = authViewModel,
                                 moneyManagerViewModel = moneyViewModel,
                                 currentUser = authState.currentUser,
+                                currentLanguage = currentLanguage,
+                                onLanguageChange = onLanguageChange,
                                 onLogout = { authViewModel.logout() }
                             )
                         }

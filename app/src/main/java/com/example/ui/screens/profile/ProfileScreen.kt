@@ -52,8 +52,11 @@ fun ProfileScreen(
     authViewModel: AuthViewModel,
     moneyManagerViewModel: MoneyManagerViewModel,
     currentUser: UserProfileEntity?,
+    currentLanguage: String = "en",
+    onLanguageChange: (String) -> Unit = {},
     onLogout: () -> Unit
 ) {
+    val strings = com.example.util.LocalAppStrings.current
     val context = LocalContext.current
     val prefs = remember { AppPreferences(context) }
     val syncState by moneyManagerViewModel.syncState.collectAsState()
@@ -193,8 +196,76 @@ fun ProfileScreen(
                     IconButton(onClick = { showEditProfileDialog = true }) {
                         Icon(
                             imageVector = Icons.Default.Edit,
-                            contentDescription = "প্রোফাইল এডিট",
+                            contentDescription = strings.editProfile,
                             tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Language Selection Card
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Translate,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = strings.languageSelectionTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = strings.languageSelectionSubtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // English option
+                        FilterChip(
+                            selected = currentLanguage == "en",
+                            onClick = { onLanguageChange("en") },
+                            label = {
+                                Text(
+                                    text = "🇬🇧 English",
+                                    fontWeight = if (currentLanguage == "en") FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        // Bangla option
+                        FilterChip(
+                            selected = currentLanguage == "bn",
+                            onClick = { onLanguageChange("bn") },
+                            label = {
+                                Text(
+                                    text = "🇧🇩 বাংলা",
+                                    fontWeight = if (currentLanguage == "bn") FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -211,14 +282,14 @@ fun ProfileScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "ডাটা এক্সপোর্ট (রিপোর্ট ও হিসাব বিবরণী)",
+                        text = strings.dataExportTitle,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     )
                     Text(
-                        text = "আপনার সকল আয়-ব্যয় এক্সেল বা প্রিন্ট উপযোগী রিপোর্টে এক্সপোর্ট করুন",
+                        text = strings.dataExportSubtitle,
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
@@ -244,10 +315,10 @@ fun ProfileScreen(
                                         context,
                                         file,
                                         "text/csv",
-                                        "Money Manager BD — এক্সেল রিপোর্ট"
+                                        "Money Manager BD — Excel Report"
                                     )
                                 } else {
-                                    Toast.makeText(context, "এক্সপোর্ট করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Export error", Toast.LENGTH_SHORT).show()
                                 }
                             },
                             shape = RoundedCornerShape(10.dp),
@@ -255,7 +326,7 @@ fun ProfileScreen(
                         ) {
                             Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("এক্সেল ব্যাকআপ", fontSize = 12.sp)
+                            Text(strings.excelBackup, fontSize = 12.sp)
                         }
 
                         // CSV Import
@@ -268,7 +339,7 @@ fun ProfileScreen(
                         ) {
                             Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("হিসাব রিস্টোর", fontSize = 12.sp)
+                            Text(strings.restoreBackup, fontSize = 12.sp)
                         }
                     }
 
@@ -282,7 +353,7 @@ fun ProfileScreen(
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("পিডিএফ স্টেটমেন্ট ডাউনলোড", fontSize = 12.sp)
+                        Text(strings.downloadPdfStatement, fontSize = 12.sp)
                     }
                 }
             }
@@ -304,14 +375,14 @@ fun ProfileScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "অনলাইন ক্লাউড ব্যাকআপ",
+                                text = strings.cloudBackupTitle,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                             val lastSyncStr = if (prefs.lastSyncTimestamp > 0)
                                 dateFormat.format(Date(prefs.lastSyncTimestamp))
-                            else "অটো-ব্যাকআপ সক্রিয় (ডিভাইসে সংরক্ষিত)"
+                            else strings.autoBackupEnabled
                             Text(
-                                text = "সর্বশেষ ব্যাকআপ: $lastSyncStr",
+                                text = "${strings.lastBackupText}: $lastSyncStr",
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp
@@ -333,7 +404,7 @@ fun ProfileScreen(
                             } else {
                                 Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("ব্যাকআপ", fontSize = 11.sp)
+                                Text(strings.backupNowBtn, fontSize = 11.sp)
                             }
                         }
                     }
@@ -366,8 +437,7 @@ fun ProfileScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(
-                                        text = if (autoSyncEnabled) "স্বয়ংক্রিয় ব্যাকআপ চালু আছে"
-                                        else "স্বয়ংক্রিয় ব্যাকআপ বন্ধ",
+                                        text = if (autoSyncEnabled) strings.autoBackupEnabled else strings.autoBackupDisabled,
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -375,7 +445,7 @@ fun ProfileScreen(
                                         )
                                     )
                                     Text(
-                                        text = "নতুন হিসাব যোগ বা পরিবর্তনের সাথে সাথে ব্যাকআপ সংরক্ষিত হয়",
+                                        text = strings.autoBackupDesc,
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontSize = 10.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)

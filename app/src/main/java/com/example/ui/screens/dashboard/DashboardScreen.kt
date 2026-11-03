@@ -46,14 +46,15 @@ fun DashboardScreen(
     onNavigateToCalendar: () -> Unit = {},
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
+    val strings = com.example.util.LocalAppStrings.current
     val selectedMonth by viewModel.selectedMonth.collectAsState()
     val budgetAlert by viewModel.budgetExceededAlert.collectAsState()
 
     val monthFormat = SimpleDateFormat("yyyy-MM", Locale.getDefault())
-    val monthDisplayFormat = SimpleDateFormat("MMMM yyyy", Locale("bn", "BD"))
-    val itemDateFormat = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
+    val monthDisplayFormat = SimpleDateFormat("MMMM yyyy", if (strings.langCode == "bn") Locale("bn", "BD") else Locale.US)
+    val itemDateFormat = SimpleDateFormat("dd MMM, hh:mm a", if (strings.langCode == "bn") Locale("bn", "BD") else Locale.US)
 
-    val displayMonthName = remember(selectedMonth) {
+    val displayMonthName = remember(selectedMonth, strings.langCode) {
         try {
             val date = monthFormat.parse(selectedMonth) ?: Date()
             monthDisplayFormat.format(date)
@@ -142,7 +143,7 @@ fun DashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 QuickActionButton(
-                    title = "আয় যোগ",
+                    title = strings.addIncomeBtn,
                     icon = Icons.Default.AddCircle,
                     color = IncomeGreen,
                     modifier = Modifier.weight(1f),
@@ -150,7 +151,7 @@ fun DashboardScreen(
                     tag = "btn_add_income"
                 )
                 QuickActionButton(
-                    title = "ব্যয় যোগ",
+                    title = strings.addExpenseBtn,
                     icon = Icons.Default.RemoveCircle,
                     color = ExpenseRed,
                     modifier = Modifier.weight(1f),
@@ -158,7 +159,7 @@ fun DashboardScreen(
                     tag = "btn_add_expense"
                 )
                 QuickActionButton(
-                    title = "দেনা-পাওনা",
+                    title = strings.denaPaonaBtn,
                     icon = Icons.Default.Handshake,
                     color = WarningAmber,
                     modifier = Modifier.weight(1f),
@@ -166,7 +167,7 @@ fun DashboardScreen(
                     tag = "btn_dena_paona"
                 )
                 QuickActionButton(
-                    title = "সঞ্চয়",
+                    title = strings.savingsBtn,
                     icon = Icons.Default.Savings,
                     color = PurpleSavings,
                     modifier = Modifier.weight(1f),
@@ -185,7 +186,7 @@ fun DashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 QuickActionButton(
-                    title = "ওয়ালেট",
+                    title = strings.walletsBtn,
                     icon = Icons.Default.AccountBalanceWallet,
                     color = Color(0xFF0284C7),
                     modifier = Modifier.weight(1f),
@@ -193,7 +194,7 @@ fun DashboardScreen(
                     tag = "btn_wallets"
                 )
                 QuickActionButton(
-                    title = "নিয়মিত খরচ",
+                    title = strings.recurringBtn,
                     icon = Icons.Default.Autorenew,
                     color = Color(0xFF8B5CF6),
                     modifier = Modifier.weight(1f),
@@ -201,7 +202,7 @@ fun DashboardScreen(
                     tag = "btn_recurring"
                 )
                 QuickActionButton(
-                    title = "ক্যালেন্ডার",
+                    title = strings.calendarBtn,
                     icon = Icons.Default.CalendarMonth,
                     color = Color(0xFF0D9488),
                     modifier = Modifier.weight(1f),
@@ -209,7 +210,7 @@ fun DashboardScreen(
                     tag = "btn_calendar"
                 )
                 QuickActionButton(
-                    title = "বাজেট",
+                    title = strings.budgetBtn,
                     icon = Icons.Default.PieChart,
                     color = Color(0xFFEA580C),
                     modifier = Modifier.weight(1f),
@@ -229,7 +230,7 @@ fun DashboardScreen(
             ) {
                 StatCard(
                     modifier = Modifier.weight(1f),
-                    title = "মাসিক আয়",
+                    title = strings.monthlyIncome,
                     amount = summary.monthlyIncome,
                     icon = Icons.Default.TrendingUp,
                     iconColor = IncomeGreen,
@@ -239,7 +240,7 @@ fun DashboardScreen(
                 )
                 StatCard(
                     modifier = Modifier.weight(1f),
-                    title = "মাসিক ব্যয়",
+                    title = strings.monthlyExpense,
                     amount = summary.monthlyExpense,
                     icon = Icons.Default.TrendingDown,
                     iconColor = ExpenseRed,
@@ -259,7 +260,7 @@ fun DashboardScreen(
             ) {
                 StatCard(
                     modifier = Modifier.weight(1f),
-                    title = "মাসিক সঞ্চয়",
+                    title = strings.monthlySavings,
                     amount = summary.monthlySavings,
                     icon = Icons.Default.Savings,
                     iconColor = MaterialTheme.colorScheme.primary,
@@ -268,7 +269,7 @@ fun DashboardScreen(
                 )
                 StatCard(
                     modifier = Modifier.weight(1f),
-                    title = "মোট দেনা (পরিশোধ বাকি)",
+                    title = strings.totalDebtPayable,
                     amount = summary.totalDena,
                     icon = Icons.Default.MoneyOff,
                     iconColor = WarningAmber,
@@ -315,14 +316,14 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "সাম্প্রতিক লেনদেন",
+                    text = strings.recentTransactions,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
                     )
                 )
                 TextButton(onClick = onNavigateToTransactions) {
-                    Text(text = "সব দেখুন", fontSize = 13.sp)
+                    Text(text = strings.viewAll, fontSize = 13.sp)
                 }
             }
         }
@@ -337,7 +338,7 @@ fun DashboardScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "এখনো কোনো লেনদেন যুক্ত করা হয়নি। নিচের বোতাম দিয়ে যোগ করুন।",
+                        text = strings.noTransactionsFound,
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
