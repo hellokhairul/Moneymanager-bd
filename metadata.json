@@ -1,0 +1,6 @@
+{
+  "name": "Money Manager BD",
+  "description": "হিসাব খাতা - আয়, ব্যয়, দেনা-পাওনা, বাজেট ও সঞ্চয় ট্র্যাকার। অফলাইন ও ক্লাউড ব্যাকআপ সহ সম্পূর্ণ মানি ম্যানেজার।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
