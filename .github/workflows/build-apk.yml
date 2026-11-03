@@ -61,34 +61,41 @@ jobs:
           cache-read-only: false
 
       - name: Build Debug APK
-        if: ${{ github.event.inputs.build_type == 'debug' || github.event.inputs.build_type == 'both' || github.event.inputs.build_type == '' }}
+        if: github.event.inputs.build_type == 'debug' || github.event.inputs.build_type == 'both' || github.event.inputs.build_type == ''
         run: ./gradlew assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m"
 
       - name: Upload Debug APK Artifact
-        if: ${{ success() && (github.event.inputs.build_type == 'debug' || github.event.inputs.build_type == 'both' || github.event.inputs.build_type == '') }}
+        if: success() && (github.event.inputs.build_type == 'debug' || github.event.inputs.build_type == 'both' || github.event.inputs.build_type == '')
         uses: actions/upload-artifact@v4
         with:
           name: money-manager-bd-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
 
-      # Optional Release Build: Executes when release secrets are configured
-      - name: Prepare Release Keystore (If Configured)
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && (github.event.inputs.build_type == 'release' || github.event.inputs.build_type == 'both') }}
-        run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > my-upload-key.jks
-          echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> $GITHUB_ENV
-          echo "STORE_PASSWORD=${{ secrets.STORE_PASSWORD }}" >> $GITHUB_ENV
-          echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> $GITHUB_ENV
-
+      # Release Build: Keystore is checked inside bash (avoids 'Unrecognized named-value: secrets' in GitHub Actions syntax)
       - name: Build Release APK
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && (github.event.inputs.build_type == 'release' || github.event.inputs.build_type == 'both') }}
-        run: ./gradlew assembleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m"
+        if: github.event.inputs.build_type == 'release' || github.event.inputs.build_type == 'both'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Release keystore found in secrets. Decoding keystore..."
+            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            export KEYSTORE_PATH="$GITHUB_WORKSPACE/my-upload-key.jks"
+            export STORE_PASSWORD="$STORE_PASS"
+            export KEY_PASSWORD="$KEY_PASS"
+            ./gradlew assembleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m"
+          else
+            echo "::warning::KEYSTORE_BASE64 secret is not configured in GitHub Repository Secrets. Skipping release APK build."
+          fi
 
       - name: Upload Release APK Artifact
-        if: ${{ success() && secrets.KEYSTORE_BASE64 != '' && (github.event.inputs.build_type == 'release' || github.event.inputs.build_type == 'both') }}
+        if: success() && (github.event.inputs.build_type == 'release' || github.event.inputs.build_type == 'both')
         uses: actions/upload-artifact@v4
         with:
           name: money-manager-bd-release-apk
           path: app/build/outputs/apk/release/*.apk
           retention-days: 30
+          if-no-files-found: ignore
