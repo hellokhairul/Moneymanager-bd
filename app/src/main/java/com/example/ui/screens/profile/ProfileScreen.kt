@@ -33,6 +33,10 @@ import com.example.sync.SyncState
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.AuthViewModel
 import com.example.ui.viewmodel.MoneyManagerViewModel
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.example.export.CsvImportResult
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -60,6 +64,25 @@ fun ProfileScreen(
     var dailyReminderEnabled by remember { mutableStateOf(prefs.isDailyReminderEnabled) }
     var budgetAlertEnabled by remember { mutableStateOf(prefs.isBudgetAlertEnabled) }
     var darkModePref by remember { mutableStateOf(prefs.darkMode) }
+
+    var pendingImportResult by remember { mutableStateOf<CsvImportResult?>(null) }
+    val csvPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val userMobile = currentUser?.mobile ?: ""
+            val result = ExportHelper.importTransactionsFromCsv(context, uri, userMobile)
+            if (result.success) {
+                pendingImportResult = result
+            } else {
+                Toast.makeText(
+                    context,
+                    result.errorMessage ?: "CSV ফাইল ইম্পোর্ট করা যায়নি",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
 
     val dateFormat = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
 
@@ -199,39 +222,54 @@ fun ProfileScreen(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("এক্সেল (CSV)", fontSize = 12.sp)
+                            Text("CSV ব্যাকআপ", fontSize = 12.sp)
                         }
 
-                        // HTML / PDF Report Export
-                        FilledTonalButton(
+                        // CSV Import
+                        OutlinedButton(
                             onClick = {
-                                val file = ExportHelper.exportToHtmlReport(
-                                    context,
-                                    currentUser,
-                                    allTransactions,
-                                    denaPaonaList,
-                                    savingsList
-                                )
-                                if (file != null) {
-                                    ExportHelper.shareFile(
-                                        context,
-                                        file,
-                                        "text/html",
-                                        "Money Manager BD — আর্থিক স্টেটমেন্ট"
-                                    )
-                                } else {
-                                    Toast.makeText(context, "স্টেটমেন্ট তৈরি করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
-                                }
+                                csvPickerLauncher.launch("text/*")
                             },
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("পিডিএফ / স্টেটমেন্ট", fontSize = 12.sp)
+                            Text("CSV রিস্টোর", fontSize = 12.sp)
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // HTML / PDF Report Export
+                    FilledTonalButton(
+                        onClick = {
+                            val file = ExportHelper.exportToHtmlReport(
+                                context,
+                                currentUser,
+                                allTransactions,
+                                denaPaonaList,
+                                savingsList
+                            )
+                            if (file != null) {
+                                ExportHelper.shareFile(
+                                    context,
+                                    file,
+                                    "text/html",
+                                    "Money Manager BD — আর্থিক স্টেটমেন্ট"
+                                )
+                            } else {
+                                Toast.makeText(context, "স্টেটমেন্ট তৈরি করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("পিডিএফ / এইচটিএমএল স্টেটমেন্ট ডাউনলোড", fontSize = 12.sp)
                     }
                 }
             }
@@ -492,6 +530,52 @@ fun ProfileScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) {
+                    Text("বাতিল")
+                }
+            }
+        )
+    }
+
+    // CSV Import Dialog
+    pendingImportResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = { pendingImportResult = null },
+            icon = {
+                Icon(
+                    Icons.Default.FileUpload,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "CSV থেকে লেনদেন রিস্টোর",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Text("ফাইল থেকে সফলভাবে ${result.count}টি লেনদেন পাওয়া গেছে। আপনি কি এগুলো আপনার অ্যাকাউন্টে যুক্ত করতে চান?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        moneyManagerViewModel.importTransactions(result.transactions) { count ->
+                            pendingImportResult = null
+                            Toast.makeText(
+                                context,
+                                "সফলভাবে $count টি লেনদেন অ্যাকাউন্টে যোগ করা হয়েছে!",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("ইম্পোর্ট সম্পন্ন করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportResult = null }) {
                     Text("বাতিল")
                 }
             }

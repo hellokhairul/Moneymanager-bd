@@ -244,6 +244,30 @@ class MoneyManagerViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun importTransactions(
+        transactions: List<TransactionEntity>,
+        onComplete: (count: Int) -> Unit
+    ) {
+        val mobile = userMobileFlow.value.ifEmpty { currentMobile }
+        if (mobile.isEmpty() || transactions.isEmpty()) {
+            onComplete(0)
+            return
+        }
+
+        viewModelScope.launch {
+            val readyTransactions = transactions.map { t ->
+                t.copy(userMobile = mobile, isSynced = false)
+            }
+            db.transactionDao().insertAll(readyTransactions)
+
+            for (t in readyTransactions) {
+                adjustWalletForTransaction(mobile, t.paymentMethod, t.type, t.amount)
+            }
+
+            onComplete(readyTransactions.size)
+        }
+    }
+
     private fun ensureDefaultWallets(mobile: String) {
         viewModelScope.launch {
             val existing = db.walletDao().getWallets(mobile)

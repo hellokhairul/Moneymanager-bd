@@ -1,5 +1,9 @@
 package com.example.ui.screens.transactions
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -7,10 +11,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -19,17 +23,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.entity.TransactionEntity
+import com.example.export.CsvImportResult
+import com.example.export.ExportHelper
 import com.example.ui.components.VoiceInputDialog
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MoneyManagerViewModel
-import com.example.util.ParsedVoiceExpense
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -59,31 +66,123 @@ fun TransactionsScreen(
     onAddTransactionClick: () -> Unit,
     onOpenCalendar: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedTypeFilter by remember { mutableStateOf("ALL") } // "ALL", "INCOME", "EXPENSE"
+    var selectedTimeFilter by remember { mutableStateOf("ALL") } // "ALL", "TODAY", "WEEK", "MONTH"
+    var selectedPaymentFilter by remember { mutableStateOf<String?>(null) }
     var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
+
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var deletingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var showVoiceDialog by remember { mutableStateOf(false) }
 
+    // CSV Import State
+    var pendingImportResult by remember { mutableStateOf<CsvImportResult?>(null) }
+    var isImporting by remember { mutableStateOf(false) }
+
+    val csvPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val userMobile = viewModel.userMobileFlow.value.ifEmpty { viewModel.currentMobile }
+            val result = ExportHelper.importTransactionsFromCsv(context, uri, userMobile)
+            if (result.success) {
+                pendingImportResult = result
+            } else {
+                Toast.makeText(
+                    context,
+                    result.errorMessage ?: "CSV ফাইল ইম্পোর্ট করতে ব্যর্থ হয়েছে",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
     val dateFormat = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
 
-    val filteredList = remember(transactions, searchQuery, selectedTypeFilter, selectedCategoryFilter) {
+    // Date range boundaries for time filter
+    val (startOfToday, startOfWeek, startOfMonth) = remember {
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        val today = cal.timeInMillis
+
+        val calWeek = Calendar.getInstance()
+        calWeek.set(Calendar.DAY_OF_WEEK, calWeek.firstDayOfWeek)
+        calWeek.set(Calendar.HOUR_OF_DAY, 0)
+        calWeek.set(Calendar.MINUTE, 0)
+        calWeek.set(Calendar.SECOND, 0)
+        calWeek.set(Calendar.MILLISECOND, 0)
+        val week = calWeek.timeInMillis
+
+        val calMonth = Calendar.getInstance()
+        calMonth.set(Calendar.DAY_OF_MONTH, 1)
+        calMonth.set(Calendar.HOUR_OF_DAY, 0)
+        calMonth.set(Calendar.MINUTE, 0)
+        calMonth.set(Calendar.SECOND, 0)
+        calMonth.set(Calendar.MILLISECOND, 0)
+        val month = calMonth.timeInMillis
+
+        Triple(today, week, month)
+    }
+
+    val filteredList = remember(
+        transactions,
+        searchQuery,
+        selectedTypeFilter,
+        selectedTimeFilter,
+        selectedPaymentFilter,
+        selectedCategoryFilter
+    ) {
+        val queryClean = ExportHelper.convertBengaliDigits(searchQuery.trim().lowercase())
         transactions.filter { t ->
             val matchesType = when (selectedTypeFilter) {
                 "INCOME" -> t.type == "INCOME"
                 "EXPENSE" -> t.type == "EXPENSE"
                 else -> true
             }
+
+            val matchesTime = when (selectedTimeFilter) {
+                "TODAY" -> t.date >= startOfToday
+                "WEEK" -> t.date >= startOfWeek
+                "MONTH" -> t.date >= startOfMonth
+                else -> true
+            }
+
+            val matchesPayment = selectedPaymentFilter == null ||
+                    t.paymentMethod.equals(selectedPaymentFilter, ignoreCase = true)
+
             val matchesCat = selectedCategoryFilter == null || t.category == selectedCategoryFilter
-            val matchesSearch = searchQuery.isBlank() ||
-                    t.category.contains(searchQuery, ignoreCase = true) ||
-                    t.note.contains(searchQuery, ignoreCase = true) ||
-                    t.paymentMethod.contains(searchQuery, ignoreCase = true) ||
-                    t.amount.toString().contains(searchQuery)
-            matchesType && matchesCat && matchesSearch
+
+            val matchesSearch = queryClean.isBlank() || run {
+                val catMatches = t.category.lowercase().contains(queryClean)
+                val noteMatches = t.note.lowercase().contains(queryClean)
+                val methodMatches = t.paymentMethod.lowercase().contains(queryClean)
+                val amountMatches = t.amount.toString().contains(queryClean) ||
+                        t.amount.toInt().toString().contains(queryClean)
+                val dateMatches = dateFormat.format(Date(t.date)).lowercase().contains(queryClean)
+                catMatches || noteMatches || methodMatches || amountMatches || dateMatches
+            }
+
+            matchesType && matchesTime && matchesPayment && matchesCat && matchesSearch
         }
     }
+
+    val filteredIncome = remember(filteredList) {
+        filteredList.filter { it.type == "INCOME" }.sumOf { it.amount }
+    }
+    val filteredExpense = remember(filteredList) {
+        filteredList.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+    }
+
+    val isAnyFilterActive = searchQuery.isNotBlank() ||
+            selectedTypeFilter != "ALL" ||
+            selectedTimeFilter != "ALL" ||
+            selectedPaymentFilter != null ||
+            selectedCategoryFilter != null
 
     Scaffold(
         floatingActionButton = {
@@ -110,13 +209,13 @@ fun TransactionsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("খাত, নোট বা পেমেন্ট খুঁজুন...") },
+                    placeholder = { Text("খাত, বিবরণ, টাকা বা মাধ্যম দিয়ে খুঁজুন...") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = "সার্চ") },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -161,11 +260,78 @@ fun TransactionsScreen(
                 }
             }
 
-            // Filter Chips (All, Income, Expense)
+            // CSV Export & Import Quick Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Export CSV Button
+                FilledTonalButton(
+                    onClick = {
+                        if (filteredList.isEmpty()) {
+                            Toast.makeText(context, "এক্সপোর্ট করার মতো কোনো লেনদেন নেই", Toast.LENGTH_SHORT).show()
+                            return@FilledTonalButton
+                        }
+                        val file = ExportHelper.exportToExcelCsv(
+                            context = context,
+                            userMobile = viewModel.userMobileFlow.value,
+                            transactions = filteredList
+                        )
+                        if (file != null) {
+                            ExportHelper.shareFile(
+                                context = context,
+                                file = file,
+                                mimeType = "text/csv",
+                                title = "Money Manager BD — লেনদেনের CSV রিপোর্ট"
+                            )
+                        } else {
+                            Toast.makeText(context, "CSV ফাইল তৈরিতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("btn_export_csv")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FileDownload,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("CSV এক্সপোর্ট", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+
+                // Import CSV Button
+                OutlinedButton(
+                    onClick = {
+                        csvPickerLauncher.launch("text/*")
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("btn_import_csv")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FileUpload,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("CSV ইম্পোর্ট", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+
+            // Type Filter Chips (All, Income, Expense)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
@@ -191,12 +357,62 @@ fun TransactionsScreen(
                 )
             }
 
+            // Time Period & Payment Method Filter Horizontal Chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Time filters
+                FilterChip(
+                    selected = selectedTimeFilter == "ALL",
+                    onClick = { selectedTimeFilter = "ALL" },
+                    label = { Text("সব সময়") }
+                )
+                FilterChip(
+                    selected = selectedTimeFilter == "TODAY",
+                    onClick = { selectedTimeFilter = if (selectedTimeFilter == "TODAY") "ALL" else "TODAY" },
+                    label = { Text("আজ") }
+                )
+                FilterChip(
+                    selected = selectedTimeFilter == "WEEK",
+                    onClick = { selectedTimeFilter = if (selectedTimeFilter == "WEEK") "ALL" else "WEEK" },
+                    label = { Text("এই সপ্তাহ") }
+                )
+                FilterChip(
+                    selected = selectedTimeFilter == "MONTH",
+                    onClick = { selectedTimeFilter = if (selectedTimeFilter == "MONTH") "ALL" else "MONTH" },
+                    label = { Text("এই মাস") }
+                )
+
+                // Divider dot
+                Box(
+                    modifier = Modifier
+                        .size(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                        .align(Alignment.CenterVertically)
+                )
+
+                // Payment Method filters
+                DefaultPaymentMethods.forEach { method ->
+                    val isSel = selectedPaymentFilter == method
+                    FilterChip(
+                        selected = isSel,
+                        onClick = { selectedPaymentFilter = if (isSel) null else method },
+                        label = { Text(method) }
+                    )
+                }
+            }
+
             // Category horizontal scroll chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 SuggestionChip(
@@ -220,6 +436,50 @@ fun TransactionsScreen(
                 }
             }
 
+            // Active Search & Filter Summary Banner
+            if (isAnyFilterActive) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "ফলাফল: ${filteredList.size} টি লেনদেন পাওয়া গেছে",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = "মোট আয়: ৳${filteredIncome.toInt()} | মোট ব্যয়: ৳${filteredExpense.toInt()}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                searchQuery = ""
+                                selectedTypeFilter = "ALL"
+                                selectedTimeFilter = "ALL"
+                                selectedPaymentFilter = null
+                                selectedCategoryFilter = null
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("রিসেট", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+
             // Transactions List
             if (filteredList.isEmpty()) {
                 Box(
@@ -237,17 +497,29 @@ fun TransactionsScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "কোনো লেনদেন পাওয়া যায়নি",
+                            text = if (isAnyFilterActive) "অনুসন্ধানের শর্ত অনুযায়ী কোনো লেনদেন মেলেনি" else "কোনো লেনদেন পাওয়া যায়নি",
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         )
+                        if (isAnyFilterActive) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            TextButton(onClick = {
+                                searchQuery = ""
+                                selectedTypeFilter = "ALL"
+                                selectedTimeFilter = "ALL"
+                                selectedPaymentFilter = null
+                                selectedCategoryFilter = null
+                            }) {
+                                Text("সব ফিল্টার সাফ করুন")
+                            }
+                        }
                     }
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 90.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 90.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filteredList, key = { it.id }) { t ->
@@ -357,6 +629,120 @@ fun TransactionsScreen(
         }
     }
 
+    // CSV Import Confirmation Dialog
+    pendingImportResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = { pendingImportResult = null },
+            icon = {
+                Icon(
+                    Icons.Default.FileUpload,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "CSV থেকে লেনদেন ইম্পোর্ট",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = "ফাইল থেকে সফলভাবে ${result.count}টি লেনদেন পাওয়া গেছে।",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "আপনি কি এই লেনদেনগুলো আপনার বর্তমান অ্যাকাউন্টে সংরক্ষণ করতে চান?",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = "প্রথম কয়েকটি নমুনা:",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    result.transactions.take(3).forEach { t ->
+                        val isInc = t.type == "INCOME"
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "${t.category} (${t.paymentMethod})",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
+                                    )
+                                    if (t.note.isNotBlank()) {
+                                        Text(
+                                            text = t.note,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${if (isInc) "+" else "-"}৳${t.amount.toInt()}",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isInc) IncomeGreen else ExpenseRed
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        isImporting = true
+                        viewModel.importTransactions(result.transactions) { count ->
+                            isImporting = false
+                            pendingImportResult = null
+                            Toast.makeText(
+                                context,
+                                "সফলভাবে $count টি লেনদেন অ্যাকাউন্টে যোগ করা হয়েছে!",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("ইম্পোর্ট সম্পন্ন করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportResult = null }) {
+                    Text("বাতিল")
+                }
+            }
+        )
+    }
+
     // Voice Input Dialog in Transactions Screen
     if (showVoiceDialog) {
         VoiceInputDialog(
@@ -435,7 +821,13 @@ fun AddEditTransactionDialog(
     onConfirm: (TransactionEntity) -> Unit
 ) {
     var type by remember { mutableStateOf(initialTransaction?.type ?: defaultType) }
-    var amountText by remember { mutableStateOf(initialTransaction?.amount?.let { if (it % 1 == 0.0) it.toInt().toString() else it.toString() } ?: "") }
+    var amountText by remember {
+        mutableStateOf(
+            initialTransaction?.amount?.let {
+                if (it % 1 == 0.0) it.toInt().toString() else it.toString()
+            } ?: ""
+        )
+    }
     var category by remember { mutableStateOf(initialTransaction?.category ?: DefaultCategories[0]) }
     var categoryExpanded by remember { mutableStateOf(false) }
     var paymentMethod by remember { mutableStateOf(initialTransaction?.paymentMethod ?: DefaultPaymentMethods[0]) }
@@ -450,18 +842,12 @@ fun AddEditTransactionDialog(
             onResult = { parsed ->
                 showVoiceInDialog = false
                 type = parsed.type
-                if (parsed.amount != null && parsed.amount > 0) {
-                    amountText = if (parsed.amount % 1.0 == 0.0) parsed.amount.toInt().toString() else parsed.amount.toString()
+                parsed.amount?.let {
+                    amountText = if (it % 1 == 0.0) it.toInt().toString() else it.toString()
                 }
-                if (parsed.category.isNotBlank()) {
-                    category = parsed.category
-                }
-                if (parsed.paymentMethod.isNotBlank()) {
-                    paymentMethod = parsed.paymentMethod
-                }
-                if (parsed.note.isNotBlank()) {
-                    note = parsed.note
-                }
+                if (parsed.category.isNotBlank()) category = parsed.category
+                if (parsed.paymentMethod.isNotBlank()) paymentMethod = parsed.paymentMethod
+                if (parsed.note.isNotBlank()) note = parsed.note
             }
         )
     }
@@ -475,17 +861,14 @@ fun AddEditTransactionDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (initialTransaction != null && initialTransaction.amount > 0) "লেনদেন সম্পাদনা" else "নতুন লেনদেন যোগ করুন",
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
+                    text = if (initialTransaction != null && initialTransaction.amount > 0)
+                        "লেনদেন সম্পাদনা" else "নতুন লেনদেন যোগ",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
-                IconButton(
-                    onClick = { showVoiceInDialog = true },
-                    modifier = Modifier.testTag("btn_voice_input_in_dialog")
-                ) {
+                IconButton(onClick = { showVoiceInDialog = true }) {
                     Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "ভয়েস ইনপুট",
+                        Icons.Default.Mic,
+                        contentDescription = "ভয়েস ইনপুট",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -496,50 +879,51 @@ fun AddEditTransactionDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Type Selector: Income vs Expense
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    FilledTonalButton(
+                // Type Switcher
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
                         onClick = { type = "EXPENSE" },
-                        colors = ButtonDefaults.filledTonalButtonColors(
+                        colors = ButtonDefaults.buttonColors(
                             containerColor = if (type == "EXPENSE") ExpenseRed else MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = if (type == "EXPENSE") Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                         ),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("ব্যয় (Expense)")
+                        Text("ব্যয় (খরচ)")
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    FilledTonalButton(
+                    Button(
                         onClick = { type = "INCOME" },
-                        colors = ButtonDefaults.filledTonalButtonColors(
+                        colors = ButtonDefaults.buttonColors(
                             containerColor = if (type == "INCOME") IncomeGreen else MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = if (type == "INCOME") Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                         ),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("আয় (Income)")
+                        Text("আয় (উপার্জন)")
                     }
                 }
 
-                if (!errorMessage.isNullOrEmpty()) {
-                    Text(
-                        text = errorMessage ?: "",
-                        color = ExpenseRed,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-
-                // Amount Input
+                // Amount
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
-                    label = { Text("টাকার পরিমাণ") },
-                    placeholder = { Text("0") },
-                    prefix = { Text("৳ ", fontWeight = FontWeight.Bold) },
+                    onValueChange = {
+                        amountText = it
+                        errorMessage = null
+                    },
+                    label = { Text("টাকার পরিমাণ (৳)") },
+                    placeholder = { Text("০.০০") },
+                    leadingIcon = { Text("৳", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
+                    isError = errorMessage != null,
+                    supportingText = { errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -555,11 +939,13 @@ fun AddEditTransactionDialog(
                         label = { Text("ক্যাটাগরি / খাত") },
                         trailingIcon = {
                             IconButton(onClick = { categoryExpanded = true }) {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = "dropdown")
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { categoryExpanded = true }
                     )
                     DropdownMenu(
                         expanded = categoryExpanded,
@@ -586,11 +972,13 @@ fun AddEditTransactionDialog(
                         label = { Text("পেমেন্ট মাধ্যম") },
                         trailingIcon = {
                             IconButton(onClick = { paymentExpanded = true }) {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = "dropdown")
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { paymentExpanded = true }
                     )
                     DropdownMenu(
                         expanded = paymentExpanded,
@@ -623,7 +1011,8 @@ fun AddEditTransactionDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val amount = amountText.toDoubleOrNull()
+                    val amountClean = ExportHelper.convertBengaliDigits(amountText)
+                    val amount = amountClean.toDoubleOrNull()
                     if (amount == null || amount <= 0) {
                         errorMessage = "সঠিক টাকার পরিমাণ দিন"
                         return@Button
@@ -635,7 +1024,7 @@ fun AddEditTransactionDialog(
                         paymentMethod = paymentMethod,
                         note = note
                     ) ?: TransactionEntity(
-                        id = java.util.UUID.randomUUID().toString(),
+                        id = UUID.randomUUID().toString(),
                         userMobile = "",
                         type = type,
                         amount = amount,
