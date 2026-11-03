@@ -343,14 +343,6 @@ fun MainMoneyManagerContent(
                     }
                 }
             }
-
-            // Floating Calculator Button (bottom-start, accessible across the entire app)
-            FloatingCalculatorButton(
-                onClick = { showCalculator = true },
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 16.dp, bottom = 80.dp)
-            )
         }
     }
 

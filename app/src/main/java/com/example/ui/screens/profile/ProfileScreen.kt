@@ -5,9 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -33,13 +35,17 @@ import com.example.sync.SyncState
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.AuthViewModel
 import com.example.ui.viewmodel.MoneyManagerViewModel
+import android.app.DatePickerDialog
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.export.CsvImportResult
+import com.example.export.PdfStatementData
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun ProfileScreen(
@@ -80,6 +86,31 @@ fun ProfileScreen(
                     result.errorMessage ?: "CSV ফাইল ইম্পোর্ট করা যায়নি",
                     Toast.LENGTH_LONG
                 ).show()
+            }
+        }
+    }
+
+    var showPdfDialog by remember { mutableStateOf(false) }
+    var autoSyncEnabled by remember { mutableStateOf(prefs.isAutoSyncEnabled) }
+
+    var pendingPdfDataForSave by remember { mutableStateOf<PdfStatementData?>(null) }
+    val savePdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? ->
+        if (uri != null && pendingPdfDataForSave != null) {
+            val d = pendingPdfDataForSave!!
+            val success = ExportHelper.writePdfToUri(
+                context,
+                uri,
+                currentUser,
+                allTransactions,
+                d.startDateMillis,
+                d.endDateMillis
+            )
+            if (success) {
+                Toast.makeText(context, "পিডিএফ ফাইল ডিভাইসে সংরক্ষিত হয়েছে!", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(context, "পিডিএফ সেভ করতে ত্রুটি হয়েছে", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -224,7 +255,7 @@ fun ProfileScreen(
                         ) {
                             Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("CSV ব্যাকআপ", fontSize = 12.sp)
+                            Text("এক্সেল ব্যাকআপ", fontSize = 12.sp)
                         }
 
                         // CSV Import
@@ -237,45 +268,27 @@ fun ProfileScreen(
                         ) {
                             Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("CSV রিস্টোর", fontSize = 12.sp)
+                            Text("হিসাব রিস্টোর", fontSize = 12.sp)
                         }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // HTML / PDF Report Export
-                    FilledTonalButton(
-                        onClick = {
-                            val file = ExportHelper.exportToHtmlReport(
-                                context,
-                                currentUser,
-                                allTransactions,
-                                denaPaonaList,
-                                savingsList
-                            )
-                            if (file != null) {
-                                ExportHelper.shareFile(
-                                    context,
-                                    file,
-                                    "text/html",
-                                    "Money Manager BD — আর্থিক স্টেটমেন্ট"
-                                )
-                            } else {
-                                Toast.makeText(context, "স্টেটমেন্ট তৈরি করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
-                            }
-                        },
+                    // Native PDF Statement Export with Date Range
+                    Button(
+                        onClick = { showPdfDialog = true },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("পিডিএফ / এইচটিএমএল স্টেটমেন্ট ডাউনলোড", fontSize = 12.sp)
+                        Text("পিডিএফ স্টেটমেন্ট ডাউনলোড", fontSize = 12.sp)
                     }
                 }
             }
         }
 
-        // Cloud Backup & Sync Section
+        // Online Backup & Sync Section
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -291,14 +304,14 @@ fun ProfileScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "ক্লাউড সিনক্রোনাইজেশন (Firebase)",
+                                text = "অনলাইন ক্লাউড ব্যাকআপ",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                             val lastSyncStr = if (prefs.lastSyncTimestamp > 0)
                                 dateFormat.format(Date(prefs.lastSyncTimestamp))
-                            else "এখনো ক্লাউডে সিঙ্ক করা হয়নি"
+                            else "অটো-ব্যাকআপ সক্রিয় (ডিভাইসে সংরক্ষিত)"
                             Text(
-                                text = "সর্বশেষ সিঙ্ক: $lastSyncStr",
+                                text = "সর্বশেষ ব্যাকআপ: $lastSyncStr",
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp
@@ -306,21 +319,82 @@ fun ProfileScreen(
                             )
                         }
 
-                        Button(
+                        FilledTonalButton(
                             onClick = { moneyManagerViewModel.syncWithCloud() },
                             enabled = syncState !is SyncState.Syncing,
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             if (syncState is SyncState.Syncing) {
                                 CircularProgressIndicator(
-                                    color = Color.White,
-                                    modifier = Modifier.size(16.dp)
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
                                 )
                             } else {
-                                Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("সিঙ্ক করুন", fontSize = 12.sp)
+                                Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("ব্যাকআপ", fontSize = 11.sp)
                             }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Auto-sync Indicator Banner
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (autoSyncEnabled) IncomeGreen.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (autoSyncEnabled) Icons.Default.CheckCircle else Icons.Default.CloudOff,
+                                    contentDescription = null,
+                                    tint = if (autoSyncEnabled) IncomeGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = if (autoSyncEnabled) "স্বয়ংক্রিয় ব্যাকআপ চালু আছে"
+                                        else "স্বয়ংক্রিয় ব্যাকআপ বন্ধ",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (autoSyncEnabled) IncomeGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    )
+                                    Text(
+                                        text = "নতুন হিসাব যোগ বা পরিবর্তনের সাথে সাথে ব্যাকআপ সংরক্ষিত হয়",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                        )
+                                    )
+                                }
+                            }
+
+                            Switch(
+                                checked = autoSyncEnabled,
+                                onCheckedChange = { checked ->
+                                    autoSyncEnabled = checked
+                                    prefs.isAutoSyncEnabled = checked
+                                    if (checked) {
+                                        moneyManagerViewModel.triggerAutoSync()
+                                    }
+                                },
+                                modifier = Modifier.height(24.dp)
+                            )
                         }
                     }
 
@@ -330,13 +404,6 @@ fun ProfileScreen(
                             text = (syncState as SyncState.Success).message,
                             color = IncomeGreen,
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                    } else if (syncState is SyncState.Error) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = (syncState as SyncState.Error).error,
-                            color = ExpenseRed,
-                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
@@ -581,6 +648,39 @@ fun ProfileScreen(
             }
         )
     }
+
+    // Native PDF Date Range Statement Dialog
+    if (showPdfDialog) {
+        PdfDateRangeDialog(
+            allTransactions = allTransactions,
+            currentUser = currentUser,
+            onDismiss = { showPdfDialog = false },
+            onSharePdf = { data ->
+                val file = ExportHelper.exportToPdfReport(
+                    context = context,
+                    profile = currentUser,
+                    allTransactions = allTransactions,
+                    startDateMillis = data.startDateMillis,
+                    endDateMillis = data.endDateMillis
+                )
+                if (file != null) {
+                    ExportHelper.shareFile(
+                        context = context,
+                        file = file,
+                        mimeType = "application/pdf",
+                        title = "Money Manager BD — স্টেটমেন্ট.pdf"
+                    )
+                } else {
+                    Toast.makeText(context, "পিডিএফ তৈরি করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onSavePdf = { data ->
+                pendingPdfDataForSave = data
+                val fileName = "MoneyManagerBD_Statement_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())}.pdf"
+                savePdfLauncher.launch(fileName)
+            }
+        )
+    }
 }
 
 @Composable
@@ -757,3 +857,341 @@ fun ChangePinDialog(
         }
     )
 }
+
+@Composable
+fun PdfDateRangeDialog(
+    allTransactions: List<com.example.data.entity.TransactionEntity>,
+    currentUser: UserProfileEntity?,
+    onDismiss: () -> Unit,
+    onSharePdf: (PdfStatementData) -> Unit,
+    onSavePdf: (PdfStatementData) -> Unit
+) {
+    val context = LocalContext.current
+    val displayFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
+
+    val monthStartCal = Calendar.getInstance().apply {
+        set(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val monthEndCal = Calendar.getInstance().apply {
+        set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+        set(Calendar.HOUR_OF_DAY, 23)
+        set(Calendar.MINUTE, 59)
+        set(Calendar.SECOND, 59)
+        set(Calendar.MILLISECOND, 999)
+    }
+
+    var startDateMillis by remember { mutableStateOf(monthStartCal.timeInMillis) }
+    var endDateMillis by remember { mutableStateOf(monthEndCal.timeInMillis) }
+    var selectedPreset by remember { mutableStateOf("THIS_MONTH") }
+
+    val statementData = remember(startDateMillis, endDateMillis, allTransactions) {
+        ExportHelper.calculateStatementData(allTransactions, startDateMillis, endDateMillis)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.PictureAsPdf,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "পিডিএফ স্টেটমেন্ট প্রস্তুতকারক",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "বিবরণীর সময়কাল ও ফিল্টার নির্বাচন করুন:",
+                    style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+
+                // Quick Presets Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedPreset == "THIS_MONTH",
+                        onClick = {
+                            selectedPreset = "THIS_MONTH"
+                            val c1 = Calendar.getInstance().apply {
+                                set(Calendar.DAY_OF_MONTH, 1)
+                                set(Calendar.HOUR_OF_DAY, 0)
+                                set(Calendar.MINUTE, 0)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            val c2 = Calendar.getInstance().apply {
+                                set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+                                set(Calendar.HOUR_OF_DAY, 23)
+                                set(Calendar.MINUTE, 59)
+                                set(Calendar.SECOND, 59)
+                                set(Calendar.MILLISECOND, 999)
+                            }
+                            startDateMillis = c1.timeInMillis
+                            endDateMillis = c2.timeInMillis
+                        },
+                        label = { Text("এই মাস", fontSize = 11.sp) }
+                    )
+
+                    FilterChip(
+                        selected = selectedPreset == "LAST_MONTH",
+                        onClick = {
+                            selectedPreset = "LAST_MONTH"
+                            val c1 = Calendar.getInstance().apply {
+                                add(Calendar.MONTH, -1)
+                                set(Calendar.DAY_OF_MONTH, 1)
+                                set(Calendar.HOUR_OF_DAY, 0)
+                                set(Calendar.MINUTE, 0)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            val c2 = Calendar.getInstance().apply {
+                                add(Calendar.MONTH, -1)
+                                set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+                                set(Calendar.HOUR_OF_DAY, 23)
+                                set(Calendar.MINUTE, 59)
+                                set(Calendar.SECOND, 59)
+                                set(Calendar.MILLISECOND, 999)
+                            }
+                            startDateMillis = c1.timeInMillis
+                            endDateMillis = c2.timeInMillis
+                        },
+                        label = { Text("গত মাস", fontSize = 11.sp) }
+                    )
+
+                    FilterChip(
+                        selected = selectedPreset == "LAST_30_DAYS",
+                        onClick = {
+                            selectedPreset = "LAST_30_DAYS"
+                            val c1 = Calendar.getInstance().apply {
+                                add(Calendar.DAY_OF_YEAR, -30)
+                                set(Calendar.HOUR_OF_DAY, 0)
+                                set(Calendar.MINUTE, 0)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            startDateMillis = c1.timeInMillis
+                            endDateMillis = System.currentTimeMillis()
+                        },
+                        label = { Text("৩০ দিন", fontSize = 11.sp) }
+                    )
+
+                    FilterChip(
+                        selected = selectedPreset == "ALL_TIME",
+                        onClick = {
+                            selectedPreset = "ALL_TIME"
+                            val earliest = allTransactions.minOfOrNull { it.date } ?: (System.currentTimeMillis() - 365L * 86400000L)
+                            startDateMillis = earliest
+                            endDateMillis = System.currentTimeMillis()
+                        },
+                        label = { Text("সব হিসাব", fontSize = 11.sp) }
+                    )
+                }
+
+                // Date Picker Pickers Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val c = Calendar.getInstance().apply { timeInMillis = startDateMillis }
+                            DatePickerDialog(
+                                context,
+                                { _, y, m, d ->
+                                    val sel = Calendar.getInstance().apply {
+                                        set(y, m, d, 0, 0, 0)
+                                        set(Calendar.MILLISECOND, 0)
+                                    }
+                                    startDateMillis = sel.timeInMillis
+                                    selectedPreset = "CUSTOM"
+                                },
+                                c.get(Calendar.YEAR),
+                                c.get(Calendar.MONTH),
+                                c.get(Calendar.DAY_OF_MONTH)
+                            ).show()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Text("হতে (শুরু)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(displayFormat.format(Date(startDateMillis)), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val c = Calendar.getInstance().apply { timeInMillis = endDateMillis }
+                            DatePickerDialog(
+                                context,
+                                { _, y, m, d ->
+                                    val sel = Calendar.getInstance().apply {
+                                        set(y, m, d, 23, 59, 59)
+                                        set(Calendar.MILLISECOND, 999)
+                                    }
+                                    endDateMillis = sel.timeInMillis
+                                    selectedPreset = "CUSTOM"
+                                },
+                                c.get(Calendar.YEAR),
+                                c.get(Calendar.MONTH),
+                                c.get(Calendar.DAY_OF_MONTH)
+                            ).show()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Text("পর্যন্ত (শেষ)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(displayFormat.format(Date(endDateMillis)), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                // Balance Calculation Preview Card
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "আর্থিক বিবরণী প্রিভিউ:",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        )
+
+                        // 1. Opening Balance
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "প্রারম্ভিক ব্যালেন্স (তারিখের আগের):",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                "৳ ${statementData.openingBalance.toInt()}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        // 2. Period Transactions
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "নির্বাচিত সময়ের মোট আয়:",
+                                fontSize = 11.sp,
+                                color = IncomeGreen
+                            )
+                            Text(
+                                "+৳ ${statementData.periodIncome.toInt()}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = IncomeGreen
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "নির্বাচিত সময়ের মোট ব্যয়:",
+                                fontSize = 11.sp,
+                                color = ExpenseRed
+                            )
+                            Text(
+                                "-৳ ${statementData.periodExpense.toInt()}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ExpenseRed
+                            )
+                        }
+
+                        Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                        // 3. Closing Balance
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "সমাপনী শেষ ব্যালেন্স (তারিখের পরের):",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "৳ ${statementData.closingBalance.toInt()}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        Text(
+                            text = "মোট লেনদেন অন্তর্ভুক্ত: ${statementData.periodTransactions.size} টি",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSavePdf(statementData)
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("পিডিএফ সেভ")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = {
+                    onSharePdf(statementData)
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("শেয়ার")
+            }
+        }
+    )
+}
+

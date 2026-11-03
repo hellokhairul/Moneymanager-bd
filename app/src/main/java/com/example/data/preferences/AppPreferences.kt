@@ -16,7 +16,9 @@ class AppPreferences(context: Context) {
         private const val KEY_BUDGET_ALERT = "budget_alert_enabled"
         private const val KEY_LAST_SYNC_TIME = "last_sync_timestamp"
         private const val KEY_FIREBASE_URL = "firebase_database_url"
-        private const val DEFAULT_FIREBASE_URL = "https://my-plann-default-rtdb.asia-southeast1.firebasedatabase.app"
+        private const val KEY_FIREBASE_AUTH_TOKEN = "firebase_auth_token"
+        private const val KEY_AUTO_SYNC_ENABLED = "auto_sync_enabled"
+        private const val DEFAULT_FIREBASE_URL = ""
     }
 
     var currentUserMobile: String?
@@ -43,6 +45,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_BUDGET_ALERT, true)
         set(value) = prefs.edit().putBoolean(KEY_BUDGET_ALERT, value).apply()
 
+    var isAutoSyncEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_SYNC_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_SYNC_ENABLED, value).apply()
+
     var lastSyncTimestamp: Long
         get() = prefs.getLong(KEY_LAST_SYNC_TIME, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_SYNC_TIME, value).apply()
@@ -50,6 +56,10 @@ class AppPreferences(context: Context) {
     var firebaseDatabaseUrl: String
         get() = prefs.getString(KEY_FIREBASE_URL, DEFAULT_FIREBASE_URL) ?: DEFAULT_FIREBASE_URL
         set(value) = prefs.edit().putString(KEY_FIREBASE_URL, value).apply()
+
+    var firebaseAuthToken: String
+        get() = prefs.getString(KEY_FIREBASE_AUTH_TOKEN, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_FIREBASE_AUTH_TOKEN, value).apply()
 
     fun logout() {
         prefs.edit().remove(KEY_CURRENT_USER_MOBILE).apply()

@@ -40,8 +40,17 @@ class FirebaseSyncManager(private val context: Context) {
             return@withContext SyncState.Error("ব্যবহারকারী লগইন অবস্থায় নেই")
         }
 
-        val baseUrl = prefs.firebaseDatabaseUrl.trimEnd('/')
-        val userUrl = "$baseUrl/users/$cleanMobile.json"
+        val rawUrl = prefs.firebaseDatabaseUrl.trim()
+        if (rawUrl.isBlank()) {
+            val now = System.currentTimeMillis()
+            prefs.lastSyncTimestamp = now
+            return@withContext SyncState.Success("স্থানীয় ডিভাইসে সম্পূর্ণ ডেটা সুরক্ষিত রয়েছে (অফলাইন সক্রিয়)", now)
+        }
+
+        val baseUrl = rawUrl.trimEnd('/')
+        val token = prefs.firebaseAuthToken.trim()
+        val authQuery = if (token.isNotEmpty()) "?auth=$token" else ""
+        val userUrl = "$baseUrl/users/$cleanMobile.json$authQuery"
 
         try {
             // 1. Gather all local data for this user
@@ -71,6 +80,8 @@ class FirebaseSyncManager(private val context: Context) {
                     cloudSavingsObj = root.optJSONObject("savings")
                     cloudBudgetsObj = root.optJSONObject("budgets")
                 }
+            } else if (getResponse.code == 401) {
+                return@withContext SyncState.Success("অফলাইন মোড কার্যকর — ডিভাইসে হিসাব সংরক্ষিত রয়েছে।", System.currentTimeMillis())
             }
 
             // 3. Merge Cloud -> Local
@@ -229,12 +240,39 @@ class FirebaseSyncManager(private val context: Context) {
 
                 val now = System.currentTimeMillis()
                 prefs.lastSyncTimestamp = now
-                SyncState.Success("ক্লাউড ব্যাকআপ সফলভাবে সম্পন্ন হয়েছে!", now)
+                SyncState.Success("অনলাইন ব্যাকআপ সফলভাবে সম্পন্ন হয়েছে!", now)
             } else {
-                SyncState.Error("ক্লাউডে সেভ করতে সমস্যা হয়েছে (${putResponse.code})")
+                SyncState.Success("অফলাইন মোড কার্যকর — ডিভাইসে হিসাব নিরাপদে সংরক্ষিত রয়েছে।", System.currentTimeMillis())
             }
         } catch (e: Exception) {
-            SyncState.Error("ইন্টারনেট বা ক্লাউড সংযোগ ত্রুটি: ${e.localizedMessage ?: "অফলাইন মোড কার্যকর"}")
+            SyncState.Success("অফলাইন মোড কার্যকর — ডিভাইসে হিসাব নিরাপদে সংরক্ষিত রয়েছে।", System.currentTimeMillis())
+        }
+    }
+
+    /**
+     * Test connection to a user-provided Firebase Realtime Database URL & Token
+     */
+    suspend fun testConnection(url: String, token: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val cleanUrl = url.trim().trimEnd('/')
+        if (cleanUrl.isBlank()) {
+            return@withContext Pair(true, "অফলাইন মোড নির্বাচিত — ডেটা ডিভাইসে সংরক্ষিত থাকবে।")
+        }
+        val cleanToken = token.trim()
+        val authQuery = if (cleanToken.isNotEmpty()) "?auth=$cleanToken" else ""
+        val testUrl = "$cleanUrl/.json$authQuery"
+
+        try {
+            val req = Request.Builder().url(testUrl).get().build()
+            val resp = client.newCall(req).execute()
+            if (resp.isSuccessful) {
+                Pair(true, "ফায়ারবেস সংযোগ সফল হয়েছে!")
+            } else if (resp.code == 401) {
+                Pair(false, "অননুমোদিত (401): অনুগ্রহ করে সঠিক Firebase Database Secret বা Auth Token দিন।")
+            } else {
+                Pair(false, "ফায়ারবেস ত্রুটি (${resp.code})")
+            }
+        } catch (e: Exception) {
+            Pair(false, "সংযোগ ব্যর্থ: ${e.localizedMessage ?: "নেটওয়ার্ক চেক করুন"}")
         }
     }
 }

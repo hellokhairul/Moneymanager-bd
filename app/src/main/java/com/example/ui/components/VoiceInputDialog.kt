@@ -210,10 +210,10 @@ fun VoiceInputDialog(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "দ্রুত ডেমো সাজেশন (ক্লিক করুন):",
+                    text = "উদাহরণ যেমন (ক্লিক করুন):",
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp
+                        fontSize = 11.sp
                     )
                 )
 

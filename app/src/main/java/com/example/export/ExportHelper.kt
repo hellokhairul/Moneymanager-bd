@@ -8,12 +8,20 @@ import com.example.data.entity.DenaPaonaEntity
 import com.example.data.entity.SavingsEntity
 import com.example.data.entity.TransactionEntity
 import com.example.data.entity.UserProfileEntity
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.io.OutputStream
 import java.io.OutputStreamWriter
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -23,6 +31,16 @@ data class CsvImportResult(
     val count: Int = 0,
     val transactions: List<TransactionEntity> = emptyList(),
     val errorMessage: String? = null
+)
+
+data class PdfStatementData(
+    val openingBalance: Double,
+    val periodTransactions: List<TransactionEntity>,
+    val periodIncome: Double,
+    val periodExpense: Double,
+    val closingBalance: Double,
+    val startDateMillis: Long,
+    val endDateMillis: Long
 )
 
 object ExportHelper {
@@ -493,5 +511,470 @@ object ExportHelper {
         context.startActivity(Intent.createChooser(intent, title).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
+    }
+
+    fun calculateStatementData(
+        allTransactions: List<TransactionEntity>,
+        startDateMillis: Long,
+        endDateMillis: Long
+    ): PdfStatementData {
+        val startCal = Calendar.getInstance().apply {
+            timeInMillis = startDateMillis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val endCal = Calendar.getInstance().apply {
+            timeInMillis = endDateMillis
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }
+        val startDay = startCal.timeInMillis
+        val endDay = endCal.timeInMillis
+
+        var priorIncome = 0.0
+        var priorExpense = 0.0
+        val periodTxs = mutableListOf<TransactionEntity>()
+
+        allTransactions.forEach { t ->
+            if (t.date < startDay) {
+                if (t.type == "INCOME") priorIncome += t.amount
+                else priorExpense += t.amount
+            } else if (t.date in startDay..endDay) {
+                periodTxs.add(t)
+            }
+        }
+
+        periodTxs.sortBy { it.date }
+
+        val periodIncome = periodTxs.filter { it.type == "INCOME" }.sumOf { it.amount }
+        val periodExpense = periodTxs.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+        val openingBalance = priorIncome - priorExpense
+        val closingBalance = openingBalance + periodIncome - periodExpense
+
+        return PdfStatementData(
+            openingBalance = openingBalance,
+            periodTransactions = periodTxs,
+            periodIncome = periodIncome,
+            periodExpense = periodExpense,
+            closingBalance = closingBalance,
+            startDateMillis = startDay,
+            endDateMillis = endDay
+        )
+    }
+
+    private fun drawTruncatedText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        y: Float,
+        maxWidth: Float,
+        paint: Paint,
+        alignRight: Boolean = false
+    ) {
+        var measuredText = text.replace("\n", " ").trim()
+        if (paint.measureText(measuredText) > maxWidth) {
+            while (measuredText.length > 2 && paint.measureText("$measuredText...") > maxWidth) {
+                measuredText = measuredText.dropLast(1)
+            }
+            measuredText = "$measuredText..."
+        }
+        val drawX = if (alignRight) x + maxWidth - paint.measureText(measuredText) else x
+        canvas.drawText(measuredText, drawX, y, paint)
+    }
+
+    private fun createPdfDocument(
+        profile: UserProfileEntity?,
+        statement: PdfStatementData
+    ): PdfDocument {
+        val document = PdfDocument()
+        val displayDateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
+        val periodStr = "${displayDateFormat.format(Date(statement.startDateMillis))} হতে ${displayDateFormat.format(Date(statement.endDateMillis))}"
+
+        val paint = Paint().apply { isAntiAlias = true }
+        val rectF = RectF()
+
+        var pageNumber = 1
+        var pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create()
+        var page = document.startPage(pageInfo)
+        var canvas = page.canvas
+
+        fun drawFooter(c: Canvas, num: Int) {
+            paint.color = Color.rgb(148, 163, 184) // Slate 400
+            paint.textSize = 8f
+            paint.typeface = Typeface.DEFAULT
+            c.drawText("পৃষ্ঠা $num | Money Manager BD কর্তৃক স্বয়ংক্রিয়ভাবে প্রস্তুতকৃত", 36f, 815f, paint)
+
+            val genText = "প্রস্তুতকাল: ${primaryDateFormat.format(Date())}"
+            val genWidth = paint.measureText(genText)
+            c.drawText(genText, 559f - genWidth, 815f, paint)
+
+            paint.color = Color.rgb(226, 232, 240)
+            paint.strokeWidth = 0.5f
+            c.drawLine(36f, 804f, 559f, 804f, paint)
+        }
+
+        fun drawTableHeader(c: Canvas, startY: Float): Float {
+            rectF.set(36f, startY, 559f, startY + 20f)
+            paint.color = Color.rgb(241, 245, 249) // #f1f5f9
+            paint.style = Paint.Style.FILL
+            c.drawRect(rectF, paint)
+
+            paint.color = Color.rgb(203, 213, 225)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 0.5f
+            c.drawRect(rectF, paint)
+
+            paint.style = Paint.Style.FILL
+            paint.color = Color.rgb(51, 65, 85)
+            paint.textSize = 8f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+
+            val hY = startY + 13f
+            drawTruncatedText(c, "নং", 40f, hY, 18f, paint)
+            drawTruncatedText(c, "তারিখ ও সময়", 62f, hY, 78f, paint)
+            drawTruncatedText(c, "প্রকার", 144f, hY, 32f, paint)
+            drawTruncatedText(c, "ক্যাটাগরি", 180f, hY, 78f, paint)
+            drawTruncatedText(c, "মাধ্যম/ওয়ালেট", 262f, hY, 62f, paint)
+            drawTruncatedText(c, "বিবরণ / নোট", 328f, hY, 132f, paint)
+            drawTruncatedText(c, "পরিমাণ (৳)", 465f, hY, 90f, paint, alignRight = true)
+
+            return startY + 20f
+        }
+
+        // --- PAGE 1: HEADER & KPI CARDS ---
+        paint.color = Color.rgb(79, 70, 229) // Indigo #4F46E5
+        paint.textSize = 18f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("৳ Money Manager BD", 36f, 52f, paint)
+
+        paint.color = Color.rgb(100, 116, 139) // Slate 500
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.DEFAULT
+        canvas.drawText("আর্থিক হিসাব বিবরণী ও আয়-ব্যয় স্টেটমেন্ট", 36f, 68f, paint)
+
+        paint.color = Color.rgb(15, 23, 42) // Slate 900
+        paint.textSize = 10f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        val customerName = "গ্রাহক: ${profile?.name ?: "ইউজার"}"
+        val custWidth = paint.measureText(customerName)
+        canvas.drawText(customerName, 559f - custWidth, 52f, paint)
+
+        paint.color = Color.rgb(100, 116, 139)
+        paint.textSize = 9f
+        paint.typeface = Typeface.DEFAULT
+        val mobileText = "মোবাইল: ${profile?.mobile ?: ""}"
+        val mobWidth = paint.measureText(mobileText)
+        canvas.drawText(mobileText, 559f - mobWidth, 68f, paint)
+
+        paint.color = Color.rgb(226, 232, 240)
+        paint.strokeWidth = 1f
+        canvas.drawLine(36f, 80f, 559f, 80f, paint)
+
+        // Period Box
+        rectF.set(36f, 88f, 559f, 112f)
+        paint.color = Color.rgb(238, 242, 255) // Indigo 50
+        paint.style = Paint.Style.FILL
+        canvas.drawRoundRect(rectF, 4f, 4f, paint)
+
+        paint.color = Color.rgb(199, 210, 254) // Indigo 200
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 0.5f
+        canvas.drawRoundRect(rectF, 4f, 4f, paint)
+
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(67, 56, 202) // Indigo 700
+        paint.textSize = 9f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("হিসাব বিবরণীর সময়কাল: $periodStr", 46f, 103f, paint)
+
+        // 4 KPI Summary Cards
+        val cardWidth = 124f
+        val cardHeight = 52f
+        val cardY = 120f
+        val gap = 9f
+
+        // Card 1: Opening Balance
+        val c1X = 36f
+        rectF.set(c1X, cardY, c1X + cardWidth, cardY + cardHeight)
+        paint.color = Color.rgb(248, 250, 252)
+        paint.style = Paint.Style.FILL
+        canvas.drawRoundRect(rectF, 6f, 6f, paint)
+        paint.color = Color.rgb(226, 232, 240)
+        paint.style = Paint.Style.STROKE
+        canvas.drawRoundRect(rectF, 6f, 6f, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(100, 116, 139)
+        paint.textSize = 7.5f
+        paint.typeface = Typeface.DEFAULT
+        canvas.drawText("প্রারম্ভিক ব্যালেন্স (পূর্বের)", c1X + 8f, cardY + 16f, paint)
+        paint.color = Color.rgb(15, 23, 42)
+        paint.textSize = 11f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("৳ ${statement.openingBalance.toInt()}", c1X + 8f, cardY + 33f, paint)
+        paint.color = Color.rgb(148, 163, 184)
+        paint.textSize = 6.5f
+        paint.typeface = Typeface.DEFAULT
+        canvas.drawText("তারিখের আগের স্থিতি", c1X + 8f, cardY + 45f, paint)
+
+        // Card 2: Period Income
+        val c2X = c1X + cardWidth + gap
+        rectF.set(c2X, cardY, c2X + cardWidth, cardY + cardHeight)
+        paint.color = Color.rgb(240, 253, 244)
+        paint.style = Paint.Style.FILL
+        canvas.drawRoundRect(rectF, 6f, 6f, paint)
+        paint.color = Color.rgb(187, 247, 208)
+        paint.style = Paint.Style.STROKE
+        canvas.drawRoundRect(rectF, 6f, 6f, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(22, 101, 52)
+        paint.textSize = 7.5f
+        paint.typeface = Typeface.DEFAULT
+        canvas.drawText("নির্বাচিত সময়ের আয় (+)", c2X + 8f, cardY + 16f, paint)
+        paint.color = Color.rgb(22, 101, 52)
+        paint.textSize = 11f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("+৳ ${statement.periodIncome.toInt()}", c2X + 8f, cardY + 33f, paint)
+        paint.color = Color.rgb(110, 231, 183)
+        paint.textSize = 6.5f
+        paint.typeface = Typeface.DEFAULT
+        canvas.drawText("${statement.periodTransactions.count { it.type == "INCOME" }} টি আয়", c2X + 8f, cardY + 45f, paint)
+
+        // Card 3: Period Expense
+        val c3X = c2X + cardWidth + gap
+        rectF.set(c3X, cardY, c3X + cardWidth, cardY + cardHeight)
+        paint.color = Color.rgb(254, 242, 242)
+        paint.style = Paint.Style.FILL
+        canvas.drawRoundRect(rectF, 6f, 6f, paint)
+        paint.color = Color.rgb(254, 202, 202)
+        paint.style = Paint.Style.STROKE
+        canvas.drawRoundRect(rectF, 6f, 6f, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(153, 27, 27)
+        paint.textSize = 7.5f
+        paint.typeface = Typeface.DEFAULT
+        canvas.drawText("নির্বাচিত সময়ের ব্যয় (-)", c3X + 8f, cardY + 16f, paint)
+        paint.color = Color.rgb(153, 27, 27)
+        paint.textSize = 11f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("-৳ ${statement.periodExpense.toInt()}", c3X + 8f, cardY + 33f, paint)
+        paint.color = Color.rgb(252, 165, 165)
+        paint.textSize = 6.5f
+        paint.typeface = Typeface.DEFAULT
+        canvas.drawText("${statement.periodTransactions.count { it.type != "INCOME" }} টি ব্যয়", c3X + 8f, cardY + 45f, paint)
+
+        // Card 4: Closing Balance
+        val c4X = c3X + cardWidth + gap
+        rectF.set(c4X, cardY, c4X + cardWidth, cardY + cardHeight)
+        paint.color = Color.rgb(238, 242, 255)
+        paint.style = Paint.Style.FILL
+        canvas.drawRoundRect(rectF, 6f, 6f, paint)
+        paint.color = Color.rgb(199, 210, 254)
+        paint.style = Paint.Style.STROKE
+        canvas.drawRoundRect(rectF, 6f, 6f, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(67, 56, 202)
+        paint.textSize = 7.5f
+        paint.typeface = Typeface.DEFAULT
+        canvas.drawText("সমাপনী শেষ ব্যালেন্স (=)", c4X + 8f, cardY + 16f, paint)
+        paint.color = Color.rgb(67, 56, 202)
+        paint.textSize = 11f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("৳ ${statement.closingBalance.toInt()}", c4X + 8f, cardY + 33f, paint)
+        paint.color = Color.rgb(165, 180, 252)
+        paint.textSize = 6.5f
+        paint.typeface = Typeface.DEFAULT
+        canvas.drawText("তারিখ শেষকালীন স্থিতি", c4X + 8f, cardY + 45f, paint)
+
+        // Table Section Title
+        var curY = 188f
+        paint.color = Color.rgb(15, 23, 42)
+        paint.textSize = 10f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("বিস্তারিত লেনদেন বিবরণী (${statement.periodTransactions.size} টি)", 36f, curY, paint)
+
+        curY += 8f
+        curY = drawTableHeader(canvas, curY)
+
+        val rowHeight = 18f
+        var sl = 1
+
+        statement.periodTransactions.forEach { tx ->
+            if (curY + rowHeight > 780f) {
+                drawFooter(canvas, pageNumber)
+                document.finishPage(page)
+
+                pageNumber++
+                pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create()
+                page = document.startPage(pageInfo)
+                canvas = page.canvas
+
+                // Small continuation header
+                paint.color = Color.rgb(79, 70, 229)
+                paint.textSize = 10f
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                canvas.drawText("Money Manager BD — হিসাব বিবরণী ($periodStr)", 36f, 40f, paint)
+
+                paint.color = Color.rgb(226, 232, 240)
+                paint.strokeWidth = 0.5f
+                canvas.drawLine(36f, 48f, 559f, 48f, paint)
+
+                curY = 56f
+                curY = drawTableHeader(canvas, curY)
+            }
+
+            // Alternating Row Background
+            if (sl % 2 == 0) {
+                rectF.set(36f, curY, 559f, curY + rowHeight)
+                paint.color = Color.rgb(248, 250, 252)
+                paint.style = Paint.Style.FILL
+                canvas.drawRect(rectF, paint)
+            }
+
+            // Bottom row divider line
+            paint.color = Color.rgb(241, 245, 249)
+            paint.strokeWidth = 0.5f
+            canvas.drawLine(36f, curY + rowHeight, 559f, curY + rowHeight, paint)
+
+            paint.style = Paint.Style.FILL
+            paint.textSize = 7.5f
+            paint.typeface = Typeface.DEFAULT
+
+            val rowBaseline = curY + 12f
+
+            // Sl
+            paint.color = Color.rgb(100, 116, 139)
+            drawTruncatedText(canvas, sl.toString(), 40f, rowBaseline, 18f, paint)
+
+            // Date & Time
+            paint.color = Color.rgb(71, 85, 105)
+            val dtStr = primaryDateFormat.format(Date(tx.date))
+            drawTruncatedText(canvas, dtStr, 62f, rowBaseline, 78f, paint)
+
+            // Type
+            val isInc = tx.type == "INCOME"
+            paint.color = if (isInc) Color.rgb(22, 101, 52) else Color.rgb(185, 28, 28)
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            drawTruncatedText(canvas, if (isInc) "আয়" else "ব্যয়", 144f, rowBaseline, 32f, paint)
+            paint.typeface = Typeface.DEFAULT
+
+            // Category
+            paint.color = Color.rgb(15, 23, 42)
+            drawTruncatedText(canvas, tx.category, 180f, rowBaseline, 78f, paint)
+
+            // Method
+            paint.color = Color.rgb(71, 85, 105)
+            drawTruncatedText(canvas, tx.paymentMethod, 262f, rowBaseline, 62f, paint)
+
+            // Note
+            paint.color = Color.rgb(100, 116, 139)
+            drawTruncatedText(canvas, tx.note.ifBlank { "—" }, 328f, rowBaseline, 132f, paint)
+
+            // Amount
+            paint.color = if (isInc) Color.rgb(22, 101, 52) else Color.rgb(185, 28, 28)
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            val sign = if (isInc) "+" else "-"
+            drawTruncatedText(canvas, "$sign৳ ${tx.amount.toInt()}", 465f, rowBaseline, 90f, paint, alignRight = true)
+            paint.typeface = Typeface.DEFAULT
+
+            curY += rowHeight
+            sl++
+        }
+
+        // Summary Equation Box at bottom
+        if (curY + 45f > 780f) {
+            drawFooter(canvas, pageNumber)
+            document.finishPage(page)
+
+            pageNumber++
+            pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create()
+            page = document.startPage(pageInfo)
+            canvas = page.canvas
+            curY = 50f
+        }
+
+        curY += 8f
+        rectF.set(36f, curY, 559f, curY + 34f)
+        paint.color = Color.rgb(241, 245, 249)
+        paint.style = Paint.Style.FILL
+        canvas.drawRoundRect(rectF, 4f, 4f, paint)
+
+        paint.color = Color.rgb(203, 213, 225)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 0.5f
+        canvas.drawRoundRect(rectF, 4f, 4f, paint)
+
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(30, 41, 59)
+        paint.textSize = 7.5f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("হিসাব সমীকরণ ও প্রতিপাদন:", 44f, curY + 14f, paint)
+
+        paint.typeface = Typeface.DEFAULT
+        paint.color = Color.rgb(71, 85, 105)
+        val equationStr = "পূর্ববর্তী স্থিতি (৳${statement.openingBalance.toInt()}) + মোট আয় (+৳${statement.periodIncome.toInt()}) - মোট ব্যয় (-৳${statement.periodExpense.toInt()}) = সমাপনী ব্যালেন্স (৳${statement.closingBalance.toInt()})"
+        canvas.drawText(equationStr, 44f, curY + 26f, paint)
+
+        // Draw last page footer
+        drawFooter(canvas, pageNumber)
+        document.finishPage(page)
+
+        return document
+    }
+
+    /**
+     * Export Statement directly to a native PDF file in cacheDir
+     */
+    fun exportToPdfReport(
+        context: Context,
+        profile: UserProfileEntity?,
+        allTransactions: List<TransactionEntity>,
+        startDateMillis: Long,
+        endDateMillis: Long
+    ): File? {
+        return try {
+            val statementData = calculateStatementData(allTransactions, startDateMillis, endDateMillis)
+            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val fileName = "MoneyManagerBD_Statement_${fileDateFormat.format(Date())}.pdf"
+            val file = File(exportDir, fileName)
+
+            val document = createPdfDocument(profile, statementData)
+            FileOutputStream(file).use { fos ->
+                document.writeTo(fos)
+            }
+            document.close()
+            file
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    /**
+     * Write statement directly to a selected SAF PDF Uri (Save to Downloads)
+     */
+    fun writePdfToUri(
+        context: Context,
+        uri: Uri,
+        profile: UserProfileEntity?,
+        allTransactions: List<TransactionEntity>,
+        startDateMillis: Long,
+        endDateMillis: Long
+    ): Boolean {
+        return try {
+            val statementData = calculateStatementData(allTransactions, startDateMillis, endDateMillis)
+            val document = createPdfDocument(profile, statementData)
+            context.contentResolver.openOutputStream(uri)?.use { os ->
+                document.writeTo(os)
+            }
+            document.close()
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
     }
 }

@@ -52,10 +52,12 @@ class MoneyManagerViewModel(application: Application) : AndroidViewModel(applica
     init {
         // Refresh mobile on start
         userMobileFlow.value = prefs.currentUserMobile ?: ""
+        triggerAutoSync()
     }
 
     fun refreshUser() {
         userMobileFlow.value = prefs.currentUserMobile ?: ""
+        triggerAutoSync()
     }
 
     // Transactions Flow
@@ -226,12 +228,14 @@ class MoneyManagerViewModel(application: Application) : AndroidViewModel(applica
             if (type == "EXPENSE") {
                 checkBudgetLimit(category, amount)
             }
+            triggerAutoSync()
         }
     }
 
     fun updateTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
             db.transactionDao().updateTransaction(transaction.copy(isSynced = false))
+            triggerAutoSync()
         }
     }
 
@@ -241,6 +245,7 @@ class MoneyManagerViewModel(application: Application) : AndroidViewModel(applica
             // Reverse wallet adjustment
             val reverseType = if (transaction.type == "INCOME") "EXPENSE" else "INCOME"
             adjustWalletForTransaction(transaction.userMobile, transaction.paymentMethod, reverseType, transaction.amount)
+            triggerAutoSync()
         }
     }
 
@@ -264,6 +269,7 @@ class MoneyManagerViewModel(application: Application) : AndroidViewModel(applica
                 adjustWalletForTransaction(mobile, t.paymentMethod, t.type, t.amount)
             }
 
+            triggerAutoSync()
             onComplete(readyTransactions.size)
         }
     }
@@ -591,6 +597,18 @@ class MoneyManagerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     // --- Cloud Sync ---
+    fun triggerAutoSync() {
+        if (!prefs.isAutoSyncEnabled) return
+        val mobile = userMobileFlow.value.ifEmpty { currentMobile }
+        if (mobile.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val result = syncManager.syncUserData(mobile)
+                syncState.value = result
+            } catch (_: Exception) {}
+        }
+    }
+
     fun syncWithCloud() {
         val mobile = userMobileFlow.value.ifEmpty { currentMobile }
         if (mobile.isEmpty()) return
@@ -598,6 +616,19 @@ class MoneyManagerViewModel(application: Application) : AndroidViewModel(applica
             syncState.value = SyncState.Syncing
             val result = syncManager.syncUserData(mobile)
             syncState.value = result
+        }
+    }
+
+    suspend fun testFirebaseConnection(url: String, token: String): Pair<Boolean, String> {
+        return syncManager.testConnection(url, token)
+    }
+
+    fun saveFirebaseConfig(url: String, token: String, autoSync: Boolean) {
+        prefs.firebaseDatabaseUrl = url.trim()
+        prefs.firebaseAuthToken = token.trim()
+        prefs.isAutoSyncEnabled = autoSync
+        if (autoSync) {
+            triggerAutoSync()
         }
     }
 }

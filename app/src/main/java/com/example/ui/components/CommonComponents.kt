@@ -80,29 +80,6 @@ fun AppTopBar(
             }
         },
         actions = {
-            // Cloud Sync Button with rotating animation when syncing
-            val isSyncing = syncState is SyncState.Syncing
-            val rotation by animateFloatAsState(
-                targetValue = if (isSyncing) 360f else 0f,
-                animationSpec = if (isSyncing) infiniteRepeatable(
-                    animation = tween(1000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ) else tween(300),
-                label = "sync_rotation"
-            )
-
-            IconButton(
-                onClick = onSyncClick,
-                modifier = Modifier.testTag("sync_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Sync,
-                    contentDescription = "ক্লাউড সিঙ্ক করুন",
-                    tint = if (isSyncing) IndigoPrimaryLight else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.rotate(rotation)
-                )
-            }
-
             // In-app Calculator Button
             IconButton(
                 onClick = onCalculatorClick,

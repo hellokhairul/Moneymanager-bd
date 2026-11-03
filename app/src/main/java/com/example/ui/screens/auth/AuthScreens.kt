@@ -232,18 +232,6 @@ fun LoginScreen(
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Offline Note
-            Text(
-                text = "নোট: প্রতিটি মোবাইল নম্বরের হিসাব সম্পূর্ণ আলাদা। অফলাইনে ডেটা ডিভাইস সুরক্ষিত থাকে এবং অনলাইনে ক্লাউডে ব্যাকআপ হয়।",
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            )
         }
     }
 }
