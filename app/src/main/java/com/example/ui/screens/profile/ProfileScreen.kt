@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.entity.UserProfileEntity
 import com.example.data.preferences.AppPreferences
 import com.example.export.ExportHelper
+import com.example.notification.NotificationHelper
 import com.example.security.SecurityHelper
 import com.example.sync.SyncState
 import com.example.ui.theme.*
@@ -67,6 +68,7 @@ fun ProfileScreen(
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showChangePinDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
 
     var biometricLockEnabled by remember { mutableStateOf(prefs.isBiometricEnabled) }
     var pinLockEnabled by remember { mutableStateOf(prefs.isPinLockEnabled) }
@@ -183,7 +185,7 @@ fun ProfileScreen(
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = "মুদ্রা: ${currentUser?.currencySymbol ?: "৳"} (টাকা)",
+                                text = "${strings.currencyText}: ${currentUser?.currencySymbol ?: "৳"}",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     fontSize = 11.sp
@@ -490,7 +492,7 @@ fun ProfileScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "নিরাপত্তা ও অ্যাপ লক",
+                        text = strings.securityTitle,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
 
@@ -499,8 +501,8 @@ fun ProfileScreen(
                     // Biometric Lock Toggle
                     val canBio = SecurityHelper.canAuthenticateWithBiometrics(context)
                     SettingsToggleRow(
-                        title = "ফিঙ্গারপ্রিন্ট / বায়োমেট্রিক লক",
-                        subtitle = if (canBio) "অ্যাপ খুলতে ফিঙ্গারপ্রিন্ট স্ক্যান চাইবে" else "আপনার ডিভাইসে বায়োমেট্রিক সেন্সর সক্রিয় নেই",
+                        title = strings.biometricLockTitle,
+                        subtitle = if (canBio) strings.biometricLockDesc else if (strings.langCode == "bn") "আপনার ডিভাইসে বায়োমেট্রিক সেন্সর সক্রিয় নেই" else "Biometric sensor is not available",
                         checked = biometricLockEnabled,
                         enabled = canBio,
                         icon = Icons.Default.Fingerprint,
@@ -514,8 +516,8 @@ fun ProfileScreen(
 
                     // PIN Lock Toggle
                     SettingsToggleRow(
-                        title = "PIN লক",
-                        subtitle = "অ্যাপে প্রবেশের সময় ৪-৬ সংখ্যার PIN চাইবে",
+                        title = strings.pinLockTitle,
+                        subtitle = strings.pinLockDesc,
                         checked = pinLockEnabled,
                         icon = Icons.Default.Lock,
                         onCheckedChange = { checked ->
@@ -543,11 +545,11 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "PIN / পাসওয়ার্ড পরিবর্তন",
+                                text = strings.changePinTitle,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
                             )
                             Text(
-                                text = "বর্তমান PIN যাচাই করে নতুন PIN সেট করুন",
+                                text = strings.changePinDesc,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp
@@ -574,7 +576,7 @@ fun ProfileScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "নোটিফিকেশন ও থিম",
+                        text = strings.notificationsTitle,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
 
@@ -582,13 +584,18 @@ fun ProfileScreen(
 
                     // 10 PM daily reminder
                     SettingsToggleRow(
-                        title = "দৈনিক রাত ১০:০০ রিমাইন্ডার",
-                        subtitle = "আজকের হিসাব আপডেট করেছেন? রিমাইন্ডার নোটিফিকেশন",
+                        title = strings.dailyReminderTitle,
+                        subtitle = strings.dailyReminderDesc,
                         checked = dailyReminderEnabled,
                         icon = Icons.Default.NotificationsActive,
                         onCheckedChange = { checked ->
                             dailyReminderEnabled = checked
                             prefs.isDailyReminderEnabled = checked
+                            if (checked) {
+                                NotificationHelper.scheduleDailyReminder(context)
+                            } else {
+                                NotificationHelper.cancelDailyReminder(context)
+                            }
                         }
                     )
 
@@ -596,8 +603,8 @@ fun ProfileScreen(
 
                     // Budget Alert
                     SettingsToggleRow(
-                        title = "বাজেট সীমা অতিক্রম সতর্কতা",
-                        subtitle = "খরচ ১০০% অতিক্রম করলে তাৎক্ষণিক অ্যালার্ট পাঠাবে",
+                        title = strings.budgetAlertTitle,
+                        subtitle = strings.budgetAlertDesc,
                         checked = budgetAlertEnabled,
                         icon = Icons.Default.WarningAmber,
                         onCheckedChange = { checked ->
@@ -619,9 +626,67 @@ fun ProfileScreen(
                     .fillMaxWidth()
                     .height(48.dp)
             ) {
-                Icon(Icons.Default.ExitToApp, contentDescription = "লগআউট")
+                Icon(Icons.Default.ExitToApp, contentDescription = strings.logout)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("লগআউট করুন")
+                Text(strings.logout)
+            }
+        }
+
+        // Delete Account & Data (Google Play Policy Compliant)
+        item {
+            TextButton(
+                onClick = { showDeleteAccountDialog = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("btn_delete_account")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DeleteForever,
+                    contentDescription = null,
+                    tint = ExpenseRed.copy(alpha = 0.8f),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = strings.deleteAccountBtn,
+                    color = ExpenseRed.copy(alpha = 0.8f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // Developer & App Branding Footer
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Money Manager BD",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
+                Text(
+                    text = "Developed by Simple Intelligence",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Text(
+                    text = "Version 1.0 • All rights reserved",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    ),
+                    modifier = Modifier.padding(top = 2.dp)
+                )
             }
         }
     }
@@ -653,8 +718,8 @@ fun ProfileScreen(
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
-            title = { Text("লগআউট নিশ্চিতকরণ") },
-            text = { Text("আপনি কি নিশ্চিত যে আপনার একাউন্ট থেকে লগআউট করতে চান?") },
+            title = { Text(strings.logout) },
+            text = { Text(strings.logoutConfirm) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -662,12 +727,44 @@ fun ProfileScreen(
                         onLogout()
                     }
                 ) {
-                    Text("লগআউট", color = ExpenseRed)
+                    Text(strings.logout, color = ExpenseRed)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) {
-                    Text("বাতিল")
+                    Text(strings.cancel)
+                }
+            }
+        )
+    }
+
+    // Delete Account Dialog (Google Play Compliant)
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountDialog = false },
+            icon = {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = ExpenseRed, modifier = Modifier.size(36.dp))
+            },
+            title = { Text(strings.deleteAccountTitle, fontWeight = FontWeight.Bold) },
+            text = { Text(strings.deleteAccountConfirmMsg) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAccountDialog = false
+                        authViewModel.deleteAccountAndAllData {
+                            Toast.makeText(context, strings.accountDeletedToast, Toast.LENGTH_LONG).show()
+                            onLogout()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(strings.deletePermanently, color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDialog = false }) {
+                    Text(strings.cancel)
                 }
             }
         )
@@ -805,18 +902,19 @@ fun EditProfileDialog(
     onDismiss: () -> Unit,
     onSave: (name: String, currency: String) -> Unit
 ) {
+    val strings = com.example.util.LocalAppStrings.current
     var name by remember { mutableStateOf(currentUser?.name ?: "") }
     var currency by remember { mutableStateOf(currentUser?.currencySymbol ?: "৳") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("প্রোফাইল তথ্য এডিট করুন", fontWeight = FontWeight.Bold) },
+        title = { Text(strings.editProfileTitle, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("আপনার নাম") },
+                    label = { Text(strings.yourName) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -825,7 +923,7 @@ fun EditProfileDialog(
                 OutlinedTextField(
                     value = currency,
                     onValueChange = { currency = it },
-                    label = { Text("মুদ্রার প্রতীক") },
+                    label = { Text(strings.currencySymbolLabel) },
                     placeholder = { Text("৳") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -838,11 +936,11 @@ fun EditProfileDialog(
                 onClick = { onSave(name, currency) },
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Text("সংরক্ষণ")
+                Text(strings.save)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বাতিল") }
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
 }
@@ -852,6 +950,7 @@ fun ChangePinDialog(
     onDismiss: () -> Unit,
     onConfirm: (oldPin: String, newPin: String) -> Unit
 ) {
+    val strings = com.example.util.LocalAppStrings.current
     var oldPin by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
@@ -859,7 +958,7 @@ fun ChangePinDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("PIN পরিবর্তন করুন", fontWeight = FontWeight.Bold) },
+        title = { Text(strings.changePinTitleDialog, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!errorMsg.isNullOrEmpty()) {
@@ -869,7 +968,7 @@ fun ChangePinDialog(
                 OutlinedTextField(
                     value = oldPin,
                     onValueChange = { if (it.length <= 6) oldPin = it },
-                    label = { Text("বর্তমান PIN") },
+                    label = { Text(strings.currentPin) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -880,7 +979,7 @@ fun ChangePinDialog(
                 OutlinedTextField(
                     value = newPin,
                     onValueChange = { if (it.length <= 6) newPin = it },
-                    label = { Text("নতুন ৪-৬ ডিজিটের PIN") },
+                    label = { Text(strings.newPin) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -891,7 +990,7 @@ fun ChangePinDialog(
                 OutlinedTextField(
                     value = confirmPin,
                     onValueChange = { if (it.length <= 6) confirmPin = it },
-                    label = { Text("নতুন PIN নিশ্চিত করুন") },
+                    label = { Text(strings.confirmNewPin) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -904,26 +1003,26 @@ fun ChangePinDialog(
             Button(
                 onClick = {
                     if (oldPin.length < 4) {
-                        errorMsg = "বর্তমান PIN লিখুন"
+                        errorMsg = strings.currentPin
                         return@Button
                     }
                     if (newPin.length < 4) {
-                        errorMsg = "নতুন PIN কমপক্ষে ৪ সংখ্যার হতে হবে"
+                        errorMsg = strings.minPinLengthError
                         return@Button
                     }
                     if (newPin != confirmPin) {
-                        errorMsg = "নতুন উভয় PIN মিলছে না"
+                        errorMsg = strings.pinMismatchError
                         return@Button
                     }
                     onConfirm(oldPin, newPin)
                 },
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Text("পরিবর্তন নিশ্চিত করুন")
+                Text(strings.confirm)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বাতিল") }
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
 }

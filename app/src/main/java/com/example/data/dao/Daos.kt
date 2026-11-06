@@ -17,6 +17,9 @@ interface UserDao {
 
     @Update
     suspend fun updateUser(user: UserProfileEntity)
+
+    @Query("DELETE FROM user_profiles WHERE mobile = :mobile")
+    suspend fun deleteUserByMobile(mobile: String)
 }
 
 @Dao
@@ -53,6 +56,9 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET isSynced = 1 WHERE id = :id")
     suspend fun markSynced(id: String)
+
+    @Query("DELETE FROM transactions WHERE userMobile = :userMobile")
+    suspend fun deleteAllByUser(userMobile: String)
 }
 
 @Dao
@@ -83,6 +89,9 @@ interface DenaPaonaDao {
 
     @Query("UPDATE dena_paona SET isSynced = 1 WHERE id = :id")
     suspend fun markSynced(id: String)
+
+    @Query("DELETE FROM dena_paona WHERE userMobile = :userMobile")
+    suspend fun deleteAllByUser(userMobile: String)
 }
 
 @Dao
@@ -113,6 +122,9 @@ interface SavingsDao {
 
     @Query("UPDATE savings SET isSynced = 1 WHERE id = :id")
     suspend fun markSynced(id: String)
+
+    @Query("DELETE FROM savings WHERE userMobile = :userMobile")
+    suspend fun deleteAllByUser(userMobile: String)
 }
 
 @Dao
@@ -137,6 +149,9 @@ interface BudgetDao {
 
     @Query("UPDATE budgets SET isSynced = 1 WHERE id = :id")
     suspend fun markSynced(id: String)
+
+    @Query("DELETE FROM budgets WHERE userMobile = :userMobile")
+    suspend fun deleteAllByUser(userMobile: String)
 }
 
 @Dao
@@ -164,6 +179,9 @@ interface WalletDao {
 
     @Delete
     suspend fun deleteWallet(wallet: WalletEntity)
+
+    @Query("DELETE FROM wallets WHERE userMobile = :userMobile")
+    suspend fun deleteAllByUser(userMobile: String)
 }
 
 @Dao
@@ -182,4 +200,7 @@ interface RecurringTransactionDao {
 
     @Delete
     suspend fun delete(item: RecurringTransactionEntity)
+
+    @Query("DELETE FROM recurring_transactions WHERE userMobile = :userMobile")
+    suspend fun deleteAllByUser(userMobile: String)
 }

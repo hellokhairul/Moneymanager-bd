@@ -298,4 +298,24 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         prefs.logout()
         _uiState.value = AuthUiState(isAuthenticated = false, isAppLocked = false)
     }
+
+    fun deleteAccountAndAllData(onComplete: () -> Unit) {
+        val user = _uiState.value.currentUser
+        viewModelScope.launch {
+            if (user != null) {
+                db.transactionDao().deleteAllByUser(user.mobile)
+                db.denaPaonaDao().deleteAllByUser(user.mobile)
+                db.savingsDao().deleteAllByUser(user.mobile)
+                db.budgetDao().deleteAllByUser(user.mobile)
+                db.walletDao().deleteAllByUser(user.mobile)
+                db.recurringTransactionDao().deleteAllByUser(user.mobile)
+                db.userDao().deleteUserByMobile(user.mobile)
+            }
+            prefs.logout()
+            prefs.isPinLockEnabled = false
+            prefs.isBiometricEnabled = false
+            _uiState.value = AuthUiState(isAuthenticated = false, isAppLocked = false)
+            onComplete()
+        }
+    }
 }

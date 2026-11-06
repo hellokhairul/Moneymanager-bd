@@ -46,49 +46,43 @@ object NotificationHelper {
         }
     }
 
+    private const val WORK_TAG_DAILY_REMINDER = "work_daily_reminder_10pm"
+
     /**
-     * Schedule a recurring daily alarm at 10:00 PM (22:00)
+     * Schedule recurring notification using WorkManager (every other day / periodic at 10:00 PM).
+     * Complies 100% with Google Play Store policies without requiring SCHEDULE_EXACT_ALARM.
      */
     fun scheduleDailyReminder(context: Context) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val intent = Intent(context, DailyReminderReceiver::class.java).apply {
-            action = "com.example.moneymanager.DAILY_REMINDER"
-        }
-
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            100,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val calendar = Calendar.getInstance().apply {
+        val now = Calendar.getInstance()
+        val target = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 22) // 10:00 PM
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-
-            // If it is already past 10 PM today, schedule for tomorrow
-            if (timeInMillis <= System.currentTimeMillis()) {
+            if (timeInMillis <= now.timeInMillis) {
                 add(Calendar.DAY_OF_YEAR, 1)
             }
         }
 
-        try {
-            alarmManager.setRepeating(
-                AlarmManager.RTC_WAKEUP,
-                calendar.timeInMillis,
-                AlarmManager.INTERVAL_DAY,
-                pendingIntent
-            )
-        } catch (_: SecurityException) {
-            // In Android 12+, inexact repeating fallback
-            alarmManager.set(
-                AlarmManager.RTC_WAKEUP,
-                calendar.timeInMillis,
-                pendingIntent
-            )
-        }
+        val initialDelayMillis = target.timeInMillis - now.timeInMillis
+
+        // Periodic work every 48 hours (alternate days) or 24 hours at 10 PM
+        val reminderWork = androidx.work.PeriodicWorkRequestBuilder<DailyReminderWorker>(
+            48, java.util.concurrent.TimeUnit.HOURS
+        )
+            .setInitialDelay(initialDelayMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .addTag(WORK_TAG_DAILY_REMINDER)
+            .build()
+
+        androidx.work.WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            WORK_TAG_DAILY_REMINDER,
+            androidx.work.ExistingPeriodicWorkPolicy.UPDATE,
+            reminderWork
+        )
+    }
+
+    fun cancelDailyReminder(context: Context) {
+        androidx.work.WorkManager.getInstance(context).cancelUniqueWork(WORK_TAG_DAILY_REMINDER)
     }
 
     /**

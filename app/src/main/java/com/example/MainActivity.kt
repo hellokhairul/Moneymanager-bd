@@ -79,6 +79,12 @@ class MainActivity : FragmentActivity() {
             }
         }
 
+        // Initialize WorkManager reminder if enabled
+        val initPrefs = AppPreferences(this)
+        if (initPrefs.isDailyReminderEnabled) {
+            com.example.notification.NotificationHelper.scheduleDailyReminder(this)
+        }
+
         setContent {
             val context = this
             val prefs = remember { AppPreferences(context) }
@@ -102,22 +108,53 @@ class MainActivity : FragmentActivity() {
                     val authState by authViewModel.uiState.collectAsState()
                     var authScreenState by remember { mutableStateOf(AuthScreenState.LOGIN) }
 
-                    LaunchedEffect(authState.currentUser?.mobile) {
-                        authState.currentUser?.mobile?.let { mobile ->
-                            moneyManagerViewModel.userMobileFlow.value = mobile
-                        }
+                    val remoteConfigManager = remember { com.example.security.RemoteConfigManager.getInstance(context) }
+                    val remoteConfig by remoteConfigManager.configState.collectAsState()
+
+                    LaunchedEffect(Unit) {
+                        remoteConfigManager.fetchAndActivateConfig()
                     }
 
-                    if (!authState.isAuthenticated) {
-                        when (authScreenState) {
-                            AuthScreenState.LOGIN -> {
-                                LoginScreen(
-                                    authViewModel = authViewModel,
-                                    uiState = authState,
-                                    onNavigateToSignUp = { authScreenState = AuthScreenState.SIGNUP },
-                                    onNavigateToResetPin = { authScreenState = AuthScreenState.RESET_PIN }
-                                )
+                    var showSplash by remember { mutableStateOf(true) }
+                    LaunchedEffect(Unit) {
+                        kotlinx.coroutines.delay(1100)
+                        showSplash = false
+                    }
+
+                    if (showSplash) {
+                        com.example.ui.screens.splash.SplashScreen()
+                    } else if (remoteConfigManager.shouldBlockApp(remoteConfig)) {
+                        com.example.security.FullScreenKillDialog(
+                            securityConfig = remoteConfig,
+                            isForceUpdateOnly = !remoteConfig.isKilled && remoteConfig.forceUpdate,
+                            onOpenPlayStore = { url ->
+                                try {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(url.ifBlank { "https://play.google.com/store/apps/details?id=${context.packageName}" })
+                                        )
+                                    )
+                                } catch (_: Exception) {}
                             }
+                        )
+                    } else {
+                        LaunchedEffect(authState.currentUser?.mobile) {
+                            authState.currentUser?.mobile?.let { mobile ->
+                                moneyManagerViewModel.userMobileFlow.value = mobile
+                            }
+                        }
+
+                        if (!authState.isAuthenticated) {
+                            when (authScreenState) {
+                                AuthScreenState.LOGIN -> {
+                                    LoginScreen(
+                                        authViewModel = authViewModel,
+                                        uiState = authState,
+                                        onNavigateToSignUp = { authScreenState = AuthScreenState.SIGNUP },
+                                        onNavigateToResetPin = { authScreenState = AuthScreenState.RESET_PIN }
+                                    )
+                                }
                             AuthScreenState.SIGNUP -> {
                                 BackHandler { authScreenState = AuthScreenState.LOGIN }
                                 SignUpScreen(
@@ -178,6 +215,7 @@ class MainActivity : FragmentActivity() {
             }
         }
     }
+}
 }
 
 @Composable

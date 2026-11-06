@@ -89,6 +89,17 @@ fun LoginScreen(
             )
 
             Text(
+                text = "by Simple Intelligence",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                    letterSpacing = 0.5.sp
+                ),
+                modifier = Modifier.padding(top = 1.dp)
+            )
+
+            Text(
                 text = "মোবাইল নম্বর ও PIN দিয়ে লগইন করুন",
                 style = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onSurfaceVariant

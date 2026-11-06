@@ -218,24 +218,13 @@ fun TransactionsScreen(
                     onValueChange = { searchQuery = it },
                     placeholder = { Text(strings.searchTransactionsPlaceholder) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = strings.search) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
                             IconButton(onClick = { searchQuery = "" }) {
                                 Icon(Icons.Default.Clear, contentDescription = strings.close)
                             }
-                        } else {
-                            IconButton(
-                                onClick = { showVoiceDialog = true },
-                                modifier = Modifier.testTag("btn_voice_input_search")
-                            ) {
-                                Icon(
-                                    Icons.Default.Mic,
-                                    contentDescription = strings.voiceInputBtn,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
                         }
-                    },
+                    } else null,
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
