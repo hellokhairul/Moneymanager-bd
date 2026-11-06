@@ -102,15 +102,47 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-      - name: Prepare APK for GitHub Release
+      - name: Build Android App Bundle (.aab)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Building Release AAB with configured keystore..."
+            export KEYSTORE_PATH="$GITHUB_WORKSPACE/my-upload-key.jks"
+            export STORE_PASSWORD="$STORE_PASS"
+            export KEY_PASSWORD="$KEY_PASS"
+            ./gradlew bundleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m"
+          else
+            echo "Building Debug AAB..."
+            ./gradlew bundleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m"
+          fi
+
+      - name: Upload App Bundle (.aab) Artifact
+        if: ${{ success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: money-manager-bd-app-bundle
+          path: app/build/outputs/bundle/**/*.aab
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Prepare Assets for GitHub Release
         if: ${{ success() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') }}
         run: |
           mkdir -p release-assets
-          # If a release apk exists, use it; otherwise use the debug apk
+          # 1. Copy APK
           if ls app/build/outputs/apk/release/*.apk 1> /dev/null 2>&1; then
             cp app/build/outputs/apk/release/*.apk release-assets/Money-Manager-BD.apk
           elif ls app/build/outputs/apk/debug/*.apk 1> /dev/null 2>&1; then
             cp app/build/outputs/apk/debug/*.apk release-assets/Money-Manager-BD.apk
+          fi
+          # 2. Copy AAB (App Bundle)
+          if ls app/build/outputs/bundle/release/*.aab 1> /dev/null 2>&1; then
+            cp app/build/outputs/bundle/release/*.aab release-assets/Money-Manager-BD.aab
+          elif ls app/build/outputs/bundle/debug/*.aab 1> /dev/null 2>&1; then
+            cp app/build/outputs/bundle/debug/*.aab release-assets/Money-Manager-BD.aab
           fi
 
       - name: Publish to GitHub Releases
@@ -120,15 +152,17 @@ jobs:
           tag_name: "v1.0.${{ github.run_number }}"
           name: "Money Manager BD v1.0.${{ github.run_number }}"
           body: |
-            ### 📱 Money Manager BD - অফিসিয়াল APK
+            ### 📱 Money Manager BD - অফিসিয়াল বিল্ড রিলিজ
 
             নতুন বিল্ড সফলভাবে সম্পন্ন হয়েছে।
 
             - **সংস্করণ:** v1.0.${{ github.run_number }}
             - **কমিট:** ${{ github.sha }}
             
-            📥 নিচের **Assets** সেকশন থেকে `Money-Manager-BD.apk` ডাউনলোড করে সরাসরি আপনার অ্যান্ড্রয়েড ফোনে ইনস্টল করুন।
-          files: release-assets/*.apk
+            #### 📥 ডাউনলোডের জন্য প্রস্তুত ফাইলসমূহ:
+            1. **`Money-Manager-BD.apk`** — সরাসরি ফোনে ইনস্টল করে টেস্ট ও ব্যবহারের জন্য।
+            2. **`Money-Manager-BD.aab`** — সরাসরি গুগল প্লে কনসোলে আপলোড করার জন্য (Android App Bundle)।
+          files: release-assets/*
           draft: false
           prerelease: false
         env:

@@ -43,6 +43,7 @@ fun CategoryExpenseDonutChart(
     currencySymbol: String = "৳",
     modifier: Modifier = Modifier
 ) {
+    val strings = com.example.util.LocalAppStrings.current
     val totalExpense = categoryExpenses.values.sum()
 
     Card(
@@ -55,14 +56,14 @@ fun CategoryExpenseDonutChart(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "খাত অনুযায়ী খরচের বিশ্লেষণ",
+                text = strings.categoryBreakdownTitle,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )
             )
             Text(
-                text = "চলতি মাসে বিভিন্ন ক্যাটাগরিতে মোট ব্যয়ের বিভাজন",
+                text = strings.categoryBreakdownSubtitle,
                 style = MaterialTheme.typography.bodySmall.copy(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
@@ -79,7 +80,7 @@ fun CategoryExpenseDonutChart(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "চলতি মাসে এখনো কোনো খরচ নেই",
+                        text = strings.noCategoryExpense,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -123,7 +124,7 @@ fun CategoryExpenseDonutChart(
                         // Center total text
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "মোট খরচ",
+                                text = strings.totalExpenseLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -196,6 +197,7 @@ fun WeeklyExpenseTrendBarChart(
     currencySymbol: String = "৳",
     modifier: Modifier = Modifier
 ) {
+    val strings = com.example.util.LocalAppStrings.current
     val items = dailyExpenses.entries.toList().takeLast(7)
     val maxVal = (items.maxOfOrNull { it.value } ?: 1.0).coerceAtLeast(100.0)
 
@@ -209,7 +211,7 @@ fun WeeklyExpenseTrendBarChart(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "দৈনিক খরচের ধারা (গত ৭ দিন)",
+                text = strings.weeklyTrendTitle,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
@@ -226,7 +228,7 @@ fun WeeklyExpenseTrendBarChart(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "গত কয়েক দিনে কোনো খরচের রেকর্ড নেই",
+                        text = strings.noWeeklyExpense,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -293,6 +295,8 @@ fun MonthlyBudgetProgressCard(
     currencySymbol: String = "৳",
     onSetBudgetClick: () -> Unit
 ) {
+    val strings = com.example.util.LocalAppStrings.current
+
     if (totalBudget <= 0) {
         Card(
             shape = RoundedCornerShape(16.dp),
@@ -310,11 +314,11 @@ fun MonthlyBudgetProgressCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "মাসিক বাজেট নির্ধারণ করুন",
+                        text = strings.setMonthlyBudget,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = "বাজেট সেট করলে অতিরিক্ত খরচ প্রতিরোধে অ্যালার্ট পাবেন",
+                        text = strings.budgetBannerDesc,
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
@@ -325,7 +329,7 @@ fun MonthlyBudgetProgressCard(
                     onClick = onSetBudgetClick,
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("বাজেট দিন")
+                    Text(strings.setBudgetBtn)
                 }
             }
         }
@@ -362,14 +366,14 @@ fun MonthlyBudgetProgressCard(
                     if (isExceeded) {
                         Icon(
                             imageVector = Icons.Default.Warning,
-                            contentDescription = "সতর্কতা",
+                            contentDescription = strings.warning,
                             tint = ExpenseRed,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
                     Text(
-                        text = if (isExceeded) "বাজেট সীমা অতিক্রম!" else "মাসিক বাজেট অগ্রগতি",
+                        text = if (isExceeded) strings.budgetExceededTitle else strings.budgetProgressTitle,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = if (isExceeded) ExpenseRed else MaterialTheme.colorScheme.onSurface
@@ -378,7 +382,7 @@ fun MonthlyBudgetProgressCard(
                 }
 
                 TextButton(onClick = onSetBudgetClick) {
-                    Text(text = "পরিবর্তন", fontSize = 12.sp)
+                    Text(text = strings.changeBudgetBtn, fontSize = 12.sp)
                 }
             }
 
@@ -402,7 +406,7 @@ fun MonthlyBudgetProgressCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "খরচ: $currencySymbol${totalSpent.toInt()} ($percentage%)",
+                    text = "${strings.spentLabel}: $currencySymbol${totalSpent.toInt()} ($percentage%)",
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontWeight = FontWeight.SemiBold,
                         color = progressColor,
@@ -410,7 +414,7 @@ fun MonthlyBudgetProgressCard(
                     )
                 )
                 Text(
-                    text = "বাজেট: $currencySymbol${totalBudget.toInt()}",
+                    text = "${strings.budgetLabel}: $currencySymbol${totalBudget.toInt()}",
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp

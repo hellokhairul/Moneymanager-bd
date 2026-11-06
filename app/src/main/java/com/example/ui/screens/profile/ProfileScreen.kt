@@ -680,7 +680,7 @@ fun ProfileScreen(
                     modifier = Modifier.padding(top = 2.dp)
                 )
                 Text(
-                    text = "Version 1.0 • All rights reserved",
+                    text = "Version 2.0.1 • All rights reserved",
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)

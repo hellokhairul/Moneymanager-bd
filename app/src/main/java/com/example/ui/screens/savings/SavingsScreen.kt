@@ -1,6 +1,7 @@
 package com.example.ui.screens.savings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -411,6 +412,11 @@ fun AddSavingsDialog(
                         },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable { categoryExpanded = true }
                     )
                     DropdownMenu(
                         expanded = categoryExpanded,

@@ -198,7 +198,20 @@ data class AppStrings(
     val appLockTitle: String,
     val appLockSubtitle: String,
     val unlockBtn: String,
-    val fingerprintPrompt: String
+    val fingerprintPrompt: String,
+
+    // Charts & Dashboard Cards
+    val weeklyTrendTitle: String,
+    val noWeeklyExpense: String,
+    val categoryBreakdownTitle: String,
+    val categoryBreakdownSubtitle: String,
+    val noCategoryExpense: String,
+    val totalExpenseLabel: String,
+    val budgetProgressTitle: String,
+    val budgetExceededTitle: String,
+    val changeBudgetBtn: String,
+    val spentLabel: String,
+    val budgetLabel: String
 )
 
 val EnglishStrings = AppStrings(
@@ -333,8 +346,8 @@ val EnglishStrings = AppStrings(
     changePinTitle = "Change PIN / Password",
     changePinDesc = "Verify current PIN and set a new one",
     notificationsTitle = "Notifications & Reminders",
-    dailyReminderTitle = "Daily Expense Reminder",
-    dailyReminderDesc = "Daily notification at 9:00 PM to record expenses",
+    dailyReminderTitle = "Expense Reminder",
+    dailyReminderDesc = "Reminder every other day at 10:00 PM to record expenses",
     budgetAlertTitle = "Budget Alert Notification",
     budgetAlertDesc = "Instant alert when monthly expense exceeds 80%",
     logout = "Logout",
@@ -378,7 +391,19 @@ val EnglishStrings = AppStrings(
     appLockTitle = "Money Manager BD",
     appLockSubtitle = "App is locked for security",
     unlockBtn = "Unlock",
-    fingerprintPrompt = "Tap to unlock with Fingerprint"
+    fingerprintPrompt = "Tap to unlock with Fingerprint",
+
+    weeklyTrendTitle = "Daily Expense Trend (Last 7 Days)",
+    noWeeklyExpense = "No expenses recorded in the last few days",
+    categoryBreakdownTitle = "Expense by Category",
+    categoryBreakdownSubtitle = "Total expense breakdown across categories this month",
+    noCategoryExpense = "No expenses recorded this month",
+    totalExpenseLabel = "Total Expense",
+    budgetProgressTitle = "Monthly Budget Progress",
+    budgetExceededTitle = "Budget Limit Exceeded!",
+    changeBudgetBtn = "Change",
+    spentLabel = "Spent",
+    budgetLabel = "Budget"
 )
 
 val BanglaStrings = AppStrings(
@@ -513,8 +538,8 @@ val BanglaStrings = AppStrings(
     changePinTitle = "PIN / পাসওয়ার্ড পরিবর্তন",
     changePinDesc = "বর্তমান PIN যাচাই করে নতুন PIN সেট করুন",
     notificationsTitle = "নোটিফিকেশন ও অ্যালার্ট",
-    dailyReminderTitle = "দৈনিক হিসাব রাখার রিমাইন্ডার",
-    dailyReminderDesc = "প্রতিদিন রাত ৯টায় হিসাব লেখার নোটিফিকেশন",
+    dailyReminderTitle = "হিসাব রাখার রিমাইন্ডার",
+    dailyReminderDesc = "একদিন পর পর রাত ১০:০০ টায় হিসাব লেখার নোটিফিকেশন",
     budgetAlertTitle = "বাজেট অতিক্রমের সতর্কবার্তা",
     budgetAlertDesc = "খরচ ৮০% অতিক্রম করলেই নোটিফিকেশন",
     logout = "লগআউট",
@@ -558,7 +583,19 @@ val BanglaStrings = AppStrings(
     appLockTitle = "Money Manager BD",
     appLockSubtitle = "নিরাপত্তার স্বার্থে অ্যাপ লক করা রয়েছে",
     unlockBtn = "আনলক করুন",
-    fingerprintPrompt = "ফিঙ্গারপ্রিন্ট দিয়ে আনলক করতে ট্যাপ করুন"
+    fingerprintPrompt = "ফিঙ্গারপ্রিন্ট দিয়ে আনলক করতে ট্যাপ করুন",
+
+    weeklyTrendTitle = "দৈনিক খরচের ধারা (গত ৭ দিন)",
+    noWeeklyExpense = "গত কয়েক দিনে কোনো খরচের রেকর্ড নেই",
+    categoryBreakdownTitle = "খাত অনুযায়ী খরচের বিশ্লেষণ",
+    categoryBreakdownSubtitle = "চলতি মাসে বিভিন্ন ক্যাটাগরিতে মোট ব্যয়ের বিভাজন",
+    noCategoryExpense = "চলতি মাসে এখনো কোনো খরচ নেই",
+    totalExpenseLabel = "মোট খরচ",
+    budgetProgressTitle = "মাসিক বাজেট অগ্রগতি",
+    budgetExceededTitle = "বাজেট সীমা অতিক্রম!",
+    changeBudgetBtn = "পরিবর্তন",
+    spentLabel = "খরচ",
+    budgetLabel = "বাজেট"
 )
 
 fun getAppStrings(langCode: String): AppStrings {

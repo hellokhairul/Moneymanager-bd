@@ -41,18 +41,41 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+val DefaultIncomeCategories = listOf(
+    "বেতন / স্যালারি",
+    "ব্যবসা / মুনাফা",
+    "ফ্রিল্যান্সিং / পার্ট-টাইম",
+    "উপহার / রেমিট্যান্স",
+    "বিনিয়োগ ও লভ্যাংশ",
+    "অন্যান্য / কাস্টম..."
+)
+
+val DefaultExpenseCategories = listOf(
+    "খাবার ও বাজার",
+    "বাসা ভাড়া",
+    "পরিবহন ও যাতায়াত",
+    "চিকিৎসা ও ওষুধ",
+    "কেনাকাটা ও পোশাক",
+    "শিক্ষা খরচ",
+    "ইউটিলিটি বিল",
+    "বিনোদন ও ক্যাফে",
+    "ব্যবসা খরচ",
+    "অন্যান্য / কাস্টম..."
+)
+
 val DefaultCategories = listOf(
     "খাবার ও বাজার",
-    "বেতন",
+    "বেতন / স্যালারি",
+    "ব্যবসা / মুনাফা",
     "বাসা ভাড়া",
-    "পরিবহন",
-    "চিকিৎসা",
-    "কেনাকাটা",
-    "শিক্ষা",
+    "পরিবহন ও যাতায়াত",
+    "চিকিৎসা ও ওষুধ",
+    "কেনাকাটা ও পোশাক",
+    "শিক্ষা খরচ",
     "ইউটিলিটি বিল",
-    "ব্যবসা",
-    "উপহার",
-    "বিনোদন",
+    "ফ্রিল্যান্সিং / পার্ট-টাইম",
+    "উপহার / রেমিট্যান্স",
+    "বিনোদন ও ক্যাফে",
     "অন্যান্য"
 )
 
@@ -818,51 +841,42 @@ fun AddEditTransactionDialog(
             } ?: ""
         )
     }
-    var category by remember { mutableStateOf(initialTransaction?.category ?: DefaultCategories[0]) }
+
+    val activeCategories = if (type == "INCOME") DefaultIncomeCategories else DefaultExpenseCategories
+
+    var isCustom by remember {
+        mutableStateOf(
+            initialTransaction?.let { tx ->
+                !activeCategories.contains(tx.category)
+            } ?: false
+        )
+    }
+    var customCategory by remember {
+        mutableStateOf(
+            if (isCustom) initialTransaction?.category ?: "" else ""
+        )
+    }
+    var category by remember {
+        mutableStateOf(
+            if (isCustom) "অন্যান্য / কাস্টম..."
+            else initialTransaction?.category ?: activeCategories[0]
+        )
+    }
     var categoryExpanded by remember { mutableStateOf(false) }
+
     var paymentMethod by remember { mutableStateOf(initialTransaction?.paymentMethod ?: DefaultPaymentMethods[0]) }
     var paymentExpanded by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf(initialTransaction?.note ?: "") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var showVoiceInDialog by remember { mutableStateOf(false) }
-
-    if (showVoiceInDialog) {
-        VoiceInputDialog(
-            onDismiss = { showVoiceInDialog = false },
-            onResult = { parsed ->
-                showVoiceInDialog = false
-                type = parsed.type
-                parsed.amount?.let {
-                    amountText = if (it % 1 == 0.0) it.toInt().toString() else it.toString()
-                }
-                if (parsed.category.isNotBlank()) category = parsed.category
-                if (parsed.paymentMethod.isNotBlank()) paymentMethod = parsed.paymentMethod
-                if (parsed.note.isNotBlank()) note = parsed.note
-            }
-        )
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (initialTransaction != null && initialTransaction.amount > 0)
-                        "লেনদেন সম্পাদনা" else "নতুন লেনদেন যোগ",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-                IconButton(onClick = { showVoiceInDialog = true }) {
-                    Icon(
-                        Icons.Default.Mic,
-                        contentDescription = "ভয়েস ইনপুট",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
+            Text(
+                text = if (initialTransaction != null && initialTransaction.amount > 0)
+                    "লেনদেন সম্পাদনা" else "নতুন লেনদেন যোগ",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
         },
         text = {
             Column(
@@ -877,7 +891,12 @@ fun AddEditTransactionDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
-                        onClick = { type = "EXPENSE" },
+                        onClick = {
+                            type = "EXPENSE"
+                            if (!DefaultExpenseCategories.contains(category) && !isCustom) {
+                                category = DefaultExpenseCategories[0]
+                            }
+                        },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (type == "EXPENSE") ExpenseRed else MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = if (type == "EXPENSE") Color.White else MaterialTheme.colorScheme.onSurfaceVariant
@@ -888,7 +907,12 @@ fun AddEditTransactionDialog(
                         Text("ব্যয় (খরচ)")
                     }
                     Button(
-                        onClick = { type = "INCOME" },
+                        onClick = {
+                            type = "INCOME"
+                            if (!DefaultIncomeCategories.contains(category) && !isCustom) {
+                                category = DefaultIncomeCategories[0]
+                            }
+                        },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (type == "INCOME") IncomeGreen else MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = if (type == "INCOME") Color.White else MaterialTheme.colorScheme.onSurfaceVariant
@@ -920,32 +944,37 @@ fun AddEditTransactionDialog(
                         .testTag("dialog_amount_input")
                 )
 
-                // Category Dropdown
+                // Category Dropdown with Full-Area Clickability
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
-                        value = category,
+                        value = if (isCustom && customCategory.isNotBlank()) "কাস্টম: $customCategory" else category,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("ক্যাটাগরি / খাত") },
+                        label = { Text(if (type == "INCOME") "আয়ের খাত / উৎস" else "ব্যয়ের খাত / ক্যাটাগরি") },
                         trailingIcon = {
                             IconButton(onClick = { categoryExpanded = true }) {
                                 Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .matchParentSize()
                             .clickable { categoryExpanded = true }
                     )
                     DropdownMenu(
                         expanded = categoryExpanded,
                         onDismissRequest = { categoryExpanded = false }
                     ) {
-                        DefaultCategories.forEach { cat ->
+                        val currentList = if (type == "INCOME") DefaultIncomeCategories else DefaultExpenseCategories
+                        currentList.forEach { cat ->
                             DropdownMenuItem(
                                 text = { Text(cat) },
                                 onClick = {
                                     category = cat
+                                    isCustom = (cat == "অন্যান্য / কাস্টম...")
                                     categoryExpanded = false
                                 }
                             )
@@ -953,21 +982,39 @@ fun AddEditTransactionDialog(
                     }
                 }
 
-                // Payment Method Dropdown
+                // Custom category field when 'অন্যান্য / কাস্টম...' is selected
+                if (isCustom) {
+                    OutlinedTextField(
+                        value = customCategory,
+                        onValueChange = { customCategory = it },
+                        label = { Text("কাস্টম খাতের নাম লিখুন") },
+                        placeholder = {
+                            Text(if (type == "INCOME") "যেমন: বোনাস, টিউশনি, কমিশন" else "যেমন: গাড়ি মেরামত, উপহার, দান")
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Payment Method Dropdown with Full-Area Clickability
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = paymentMethod,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("পেমেন্ট মাধ্যম") },
+                        label = { Text("পেমেন্ট মাধ্যম / অ্যাকাউন্ট") },
                         trailingIcon = {
                             IconButton(onClick = { paymentExpanded = true }) {
                                 Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .matchParentSize()
                             .clickable { paymentExpanded = true }
                     )
                     DropdownMenu(
@@ -991,7 +1038,9 @@ fun AddEditTransactionDialog(
                     value = note,
                     onValueChange = { note = it },
                     label = { Text("বিবরণ / নোট (ঐচ্ছিক)") },
-                    placeholder = { Text("যেমন: সুপারশপ বাজার বা বেতন") },
+                    placeholder = {
+                        Text(if (type == "INCOME") "যেমন: নভেম্বর মাসের বেতন" else "যেমন: সুপারশপ বাজার বা ঔষধ")
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1007,10 +1056,15 @@ fun AddEditTransactionDialog(
                         errorMessage = "সঠিক টাকার পরিমাণ দিন"
                         return@Button
                     }
+                    val finalCategory = if (isCustom) {
+                        customCategory.trim().ifEmpty { if (type == "INCOME") "অন্যান্য আয়" else "অন্যান্য খরচ" }
+                    } else {
+                        category
+                    }
                     val result = initialTransaction?.copy(
                         type = type,
                         amount = amount,
-                        category = category,
+                        category = finalCategory,
                         paymentMethod = paymentMethod,
                         note = note
                     ) ?: TransactionEntity(
@@ -1018,7 +1072,7 @@ fun AddEditTransactionDialog(
                         userMobile = "",
                         type = type,
                         amount = amount,
-                        category = category,
+                        category = finalCategory,
                         paymentMethod = paymentMethod,
                         date = System.currentTimeMillis(),
                         note = note

@@ -330,6 +330,34 @@ class MoneyManagerViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun addWallet(name: String, initialBalance: Double, iconType: String = "CASH", colorHex: Long = 0xFF4F46E5) {
+        val mobile = userMobileFlow.value.ifEmpty { currentMobile }
+        if (mobile.isEmpty() || name.isBlank()) return
+        viewModelScope.launch {
+            val newWallet = WalletEntity(
+                id = "${mobile}_${System.currentTimeMillis()}",
+                userMobile = mobile,
+                name = name.trim(),
+                balance = initialBalance,
+                iconType = iconType,
+                colorHex = colorHex
+            )
+            db.walletDao().insertWallet(newWallet)
+        }
+    }
+
+    fun updateWallet(wallet: WalletEntity) {
+        viewModelScope.launch {
+            db.walletDao().updateWallet(wallet)
+        }
+    }
+
+    fun deleteWallet(wallet: WalletEntity) {
+        viewModelScope.launch {
+            db.walletDao().deleteWallet(wallet)
+        }
+    }
+
     // --- Recurring Transactions ---
     fun addRecurringTransaction(
         title: String,
