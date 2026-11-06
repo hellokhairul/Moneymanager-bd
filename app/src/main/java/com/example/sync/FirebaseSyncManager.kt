@@ -35,6 +35,12 @@ class FirebaseSyncManager(private val context: Context) {
      * Perform full bidirectional cloud sync for current user mobile.
      */
     suspend fun syncUserData(userMobile: String): SyncState = withContext(Dispatchers.IO) {
+        if (userMobile == "guest_user") {
+            val now = System.currentTimeMillis()
+            prefs.lastSyncTimestamp = now
+            return@withContext SyncState.Success("গেস্ট ডেটা স্থানীয় ডিভাইসে সুরক্ষিতভাবে সংরক্ষিত আছে", now)
+        }
+
         val cleanMobile = userMobile.replace(Regex("[^0-9]"), "")
         if (cleanMobile.isEmpty()) {
             return@withContext SyncState.Error("ব্যবহারকারী লগইন অবস্থায় নেই")

@@ -216,6 +216,12 @@ class MainActivity : FragmentActivity() {
         }
     }
 }
+
+    override fun onResume() {
+        super.onResume()
+        // Instantly re-fetch and evaluate Remote Config kill-switch whenever app comes to foreground
+        com.example.security.RemoteConfigManager.getInstance(this).fetchAndActivateConfigAsync()
+    }
 }
 
 @Composable

@@ -1,6 +1,8 @@
 package com.example.ui.screens.profile
 
+import android.content.Intent
 import android.widget.Toast
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -165,8 +167,9 @@ fun ProfileScreen(
                     Spacer(modifier = Modifier.width(16.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
+                        val isGuest = currentUser?.mobile == "guest_user"
                         Text(
-                            text = currentUser?.name ?: "ইউজার",
+                            text = if (isGuest) "গেস্ট ব্যবহারকারী" else currentUser?.name ?: "ইউজার",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp
@@ -174,7 +177,7 @@ fun ProfileScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = currentUser?.mobile ?: "",
+                            text = if (isGuest) "গেস্ট মোড (ডিভাইসে সংরক্ষিত)" else currentUser?.mobile ?: "",
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -201,6 +204,45 @@ fun ProfileScreen(
                             contentDescription = strings.editProfile,
                             tint = MaterialTheme.colorScheme.primary
                         )
+                    }
+                }
+            }
+        }
+
+        // Guest Mode Banner
+        if (currentUser?.mobile == "guest_user") {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "গেস্ট মোডে আছেন",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                            Text(
+                                text = "আপনার সকল আয়-ব্যয়ের হিসাব ডিভাইসে সংরক্ষিত হচ্ছে। স্থায়ী অ্যাকাউন্ট করতে যেকোনো সময় লগআউট করে সাইন-আপ করতে পারবেন।",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -686,6 +728,28 @@ fun ProfileScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                     ),
                     modifier = Modifier.padding(top = 2.dp)
+                )
+
+                Text(
+                    text = "Privacy Policy (প্রাইভেসি পলিসি)",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textDecoration = TextDecoration.Underline
+                    ),
+                    modifier = Modifier
+                        .clickable {
+                            try {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://simpleintelligences.web.app/money-manager-bd/privacy-policy/")
+                                )
+                                context.startActivity(intent)
+                            } catch (_: Exception) {}
+                        }
+                        .padding(top = 8.dp)
+                        .testTag("settings_privacy_policy_link")
                 )
             }
         }

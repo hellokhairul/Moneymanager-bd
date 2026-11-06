@@ -294,6 +294,34 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun continueAsGuest() {
+        val guestMobile = "guest_user"
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
+            var guestUser = db.userDao().getUserByMobile(guestMobile)
+            if (guestUser == null) {
+                guestUser = UserProfileEntity(
+                    mobile = guestMobile,
+                    name = "গেস্ট ব্যবহারকারী",
+                    pinHash = "",
+                    securityQuestion = "",
+                    securityAnswerHash = "",
+                    currencySymbol = "৳",
+                    createdAt = System.currentTimeMillis()
+                )
+                db.userDao().insertUser(guestUser)
+            }
+            prefs.currentUserMobile = guestMobile
+            _uiState.value = AuthUiState(
+                currentUser = guestUser,
+                isAuthenticated = true,
+                isAppLocked = false,
+                isLoading = false,
+                successMessage = "গেস্ট হিসেবে অ্যাপে স্বাগতম!"
+            )
+        }
+    }
+
     fun logout() {
         prefs.logout()
         _uiState.value = AuthUiState(isAuthenticated = false, isAppLocked = false)

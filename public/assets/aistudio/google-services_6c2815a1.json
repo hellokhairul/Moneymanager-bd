@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "996141457521",
+    "project_id": "moneymanager-bd",
+    "storage_bucket": "moneymanager-bd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:996141457521:android:5cbe4a5d8ed041e66b3bd0",
+        "android_client_info": {
+          "package_name": "com.simpleintelligence.moneymanagerbd"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDsvnvw0o8pcmMWHGWAvZyUgRxW9vuN-ZA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

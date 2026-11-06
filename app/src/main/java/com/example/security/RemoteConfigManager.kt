@@ -19,12 +19,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.FirebaseApp
+import com.google.firebase.remoteconfig.ConfigUpdate
+import com.google.firebase.remoteconfig.ConfigUpdateListener
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
+import com.google.firebase.remoteconfig.FirebaseRemoteConfigException
 import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -42,10 +47,10 @@ data class SecurityConfig(
 
 /**
  * RemoteConfigManager class that uses Firebase Remote Config to fetch and parse
- * the remote settings (is_killed, kill_message, force_update, min_version_code).
+ * the remote kill-switch and force-update settings.
  *
- * It checks these values against the currently installed version code on startup
- * and provides state to block the UI if is_killed is true or a force update is required.
+ * It uses a 0-second fetch interval and real-time listeners so that changes published
+ * in the Firebase Console take effect INSTANTLY on user devices.
  */
 class RemoteConfigManager(private val context: Context) {
 
@@ -56,15 +61,21 @@ class RemoteConfigManager(private val context: Context) {
     )
     val configState: StateFlow<SecurityConfig> = _configState.asStateFlow()
 
+    private var realTimeListenerRegistered = false
+
     companion object {
         private const val TAG = "RemoteConfigManager"
 
-        // Firebase Remote Config Keys
+        // Firebase Remote Config Keys (Supports both naming conventions)
         const val KEY_APP_SECURITY_JSON = "app_security_config"
         const val KEY_IS_KILLED = "is_killed"
+        const val KEY_IS_APP_ACTIVE = "is_app_active" // When false -> kills/blocks app
         const val KEY_KILL_MESSAGE = "kill_message"
+        const val KEY_MAINTENANCE_MESSAGE_BN = "maintenance_message_bn"
+        const val KEY_MAINTENANCE_MESSAGE_EN = "maintenance_message_en"
         const val KEY_FORCE_UPDATE = "force_update"
         const val KEY_MIN_VERSION_CODE = "min_version_code"
+        const val KEY_MIN_REQUIRED_VERSION = "min_required_version"
         const val KEY_UPDATE_URL = "update_url"
 
         @Volatile
@@ -100,8 +111,17 @@ class RemoteConfigManager(private val context: Context) {
     }
 
     /**
-     * Initializes Firebase Remote Config, fetches the latest values,
-     * and parses both JSON payload and individual keys.
+     * Asynchronously triggers fetch and activate without blocking caller.
+     */
+    fun fetchAndActivateConfigAsync() {
+        CoroutineScope(Dispatchers.IO).launch {
+            fetchAndActivateConfig()
+        }
+    }
+
+    /**
+     * Initializes Firebase Remote Config with 0-second cache interval for instant response,
+     * registers real-time config listener, and applies the latest security status.
      */
     suspend fun fetchAndActivateConfig() {
         withContext(Dispatchers.IO) {
@@ -113,62 +133,78 @@ class RemoteConfigManager(private val context: Context) {
                 }
 
                 val remoteConfig = FirebaseRemoteConfig.getInstance()
+
+                // Set 0 seconds fetch interval for instant live response
                 val configSettings = FirebaseRemoteConfigSettings.Builder()
-                    .setMinimumFetchIntervalInSeconds(3600) // 1 hour fetch interval for production
+                    .setMinimumFetchIntervalInSeconds(0)
                     .build()
                 remoteConfig.setConfigSettingsAsync(configSettings).await()
 
                 // Default fallback values
                 val defaultMap = HashMap<String, Any>().apply {
                     put(KEY_IS_KILLED, false)
+                    put(KEY_IS_APP_ACTIVE, true)
                     put(KEY_KILL_MESSAGE, "এই অ্যাপ সংস্করণটি সাময়িকভাবে বন্ধ রয়েছে।")
+                    put(KEY_MAINTENANCE_MESSAGE_BN, "এই অ্যাপ সংস্করণটি সাময়িকভাবে রক্ষণাবেক্ষণে রয়েছে।")
+                    put(KEY_MAINTENANCE_MESSAGE_EN, "This app is temporarily under maintenance.")
                     put(KEY_FORCE_UPDATE, false)
                     put(KEY_MIN_VERSION_CODE, 1)
+                    put(KEY_MIN_REQUIRED_VERSION, 1)
                     put(KEY_UPDATE_URL, "https://play.google.com/store/apps/details?id=${context.packageName}")
                 }
                 remoteConfig.setDefaultsAsync(defaultMap).await()
 
-                // Fetch and activate latest configuration
-                remoteConfig.fetchAndActivate().await()
-
-                // 1. Try parsing JSON block first if defined in 'app_security_config'
-                val jsonString = remoteConfig.getString(KEY_APP_SECURITY_JSON)
-                if (jsonString.isNotBlank()) {
+                // Register Real-time update listener so changes in Firebase Console apply immediately!
+                if (!realTimeListenerRegistered) {
                     try {
-                        val json = JSONObject(jsonString)
-                        val isKilled = json.optBoolean("is_killed", false)
-                        val killMsg = json.optString("kill_message", "এই অ্যাপ সংস্করণটি সাময়িকভাবে বন্ধ রয়েছে।")
-                        val forceUp = json.optBoolean("force_update", false)
-                        val minVersion = json.optInt("min_version_code", 1)
-                        val url = json.optString(
-                            "update_url",
-                            "https://play.google.com/store/apps/details?id=${context.packageName}"
-                        )
+                        remoteConfig.addOnConfigUpdateListener(object : ConfigUpdateListener {
+                            override fun onUpdate(configUpdate: ConfigUpdate) {
+                                Log.i(TAG, "Firebase Real-time config update received: ${configUpdate.updatedKeys}")
+                                remoteConfig.activate().addOnCompleteListener {
+                                    applyConfigFromRemote(remoteConfig)
+                                }
+                            }
 
-                        _configState.value = SecurityConfig(
-                            isKilled = isKilled,
-                            killMessage = killMsg,
-                            forceUpdate = forceUp,
-                            minVersionCode = minVersion,
-                            updateUrl = url
-                        )
-                        Log.i(TAG, "RemoteConfig successfully parsed from JSON: isKilled=$isKilled, minVersion=$minVersion")
-                        return@withContext
+                            override fun onError(error: FirebaseRemoteConfigException) {
+                                Log.e(TAG, "Real-time config update error: ${error.message}")
+                            }
+                        })
+                        realTimeListenerRegistered = true
+                        Log.i(TAG, "Real-time config update listener registered successfully.")
                     } catch (e: Exception) {
-                        Log.w(TAG, "Failed parsing app_security_config JSON string, falling back to individual keys", e)
+                        Log.w(TAG, "Could not register real-time update listener: ${e.message}")
                     }
                 }
 
-                // 2. Read individual keys
-                val isKilled = remoteConfig.getBoolean(KEY_IS_KILLED)
-                val killMsg = remoteConfig.getString(KEY_KILL_MESSAGE).ifBlank {
-                    "এই অ্যাপ সংস্করণটি সাময়িকভাবে বন্ধ রয়েছে।"
+                // Fetch and activate latest configuration
+                remoteConfig.fetchAndActivate().await()
+                applyConfigFromRemote(remoteConfig)
+
+            } catch (e: Exception) {
+                Log.e(TAG, "Error fetching Firebase Remote Config: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Extracts values from remote config and publishes to _configState.
+     */
+    private fun applyConfigFromRemote(remoteConfig: FirebaseRemoteConfig) {
+        // 1. Try parsing JSON block first if defined in 'app_security_config'
+        val jsonString = remoteConfig.getString(KEY_APP_SECURITY_JSON)
+        if (jsonString.isNotBlank()) {
+            try {
+                val json = JSONObject(jsonString)
+                val isKilled = json.optBoolean("is_killed", false) || (json.has("is_app_active") && !json.optBoolean("is_app_active", true))
+                val killMsg = json.optString("maintenance_message_bn", "").ifBlank {
+                    json.optString("kill_message", "এই অ্যাপ সংস্করণটি সাময়িকভাবে বন্ধ রয়েছে।")
                 }
-                val forceUp = remoteConfig.getBoolean(KEY_FORCE_UPDATE)
-                val minVersion = remoteConfig.getLong(KEY_MIN_VERSION_CODE).toInt().coerceAtLeast(1)
-                val url = remoteConfig.getString(KEY_UPDATE_URL).ifBlank {
+                val forceUp = json.optBoolean("force_update", false)
+                val minVersion = maxOf(json.optInt("min_version_code", 1), json.optInt("min_required_version", 1))
+                val url = json.optString(
+                    "update_url",
                     "https://play.google.com/store/apps/details?id=${context.packageName}"
-                }
+                )
 
                 _configState.value = SecurityConfig(
                     isKilled = isKilled,
@@ -177,12 +213,50 @@ class RemoteConfigManager(private val context: Context) {
                     minVersionCode = minVersion,
                     updateUrl = url
                 )
-                Log.i(TAG, "RemoteConfig fetched: isKilled=$isKilled, forceUpdate=$forceUp, minVersion=$minVersion")
-
+                Log.i(TAG, "RemoteConfig applied from JSON: isKilled=$isKilled, forceUpdate=$forceUp, minVersion=$minVersion")
+                return
             } catch (e: Exception) {
-                Log.e(TAG, "Error fetching Firebase Remote Config: ${e.message}")
+                Log.w(TAG, "Failed parsing app_security_config JSON, falling back to individual keys", e)
             }
         }
+
+        // 2. Read individual keys
+        val rawIsKilled = remoteConfig.getBoolean(KEY_IS_KILLED)
+        val allKeys = remoteConfig.all
+        val hasIsAppActive = allKeys.containsKey(KEY_IS_APP_ACTIVE)
+        val isAppActive = if (hasIsAppActive) remoteConfig.getBoolean(KEY_IS_APP_ACTIVE) else true
+
+        // If either is_killed is true OR is_app_active is explicitly false -> KILL / BLOCK APP
+        val isKilled = rawIsKilled || (!isAppActive)
+
+        // Read custom maintenance message if provided
+        val msgBn = remoteConfig.getString(KEY_MAINTENANCE_MESSAGE_BN)
+        val msgKill = remoteConfig.getString(KEY_KILL_MESSAGE)
+        val msgEn = remoteConfig.getString(KEY_MAINTENANCE_MESSAGE_EN)
+        val killMsg = when {
+            msgBn.isNotBlank() -> msgBn
+            msgKill.isNotBlank() -> msgKill
+            msgEn.isNotBlank() -> msgEn
+            else -> "এই অ্যাপ সংস্করণটি সাময়িকভাবে বন্ধ রয়েছে। অফিসিয়াল সংস্করণ ব্যবহার করুন।"
+        }
+
+        val forceUp = remoteConfig.getBoolean(KEY_FORCE_UPDATE)
+        val minVersionCode = remoteConfig.getLong(KEY_MIN_VERSION_CODE)
+        val minReqVersion = remoteConfig.getLong(KEY_MIN_REQUIRED_VERSION)
+        val minVersion = maxOf(minVersionCode, minReqVersion).toInt().coerceAtLeast(1)
+
+        val url = remoteConfig.getString(KEY_UPDATE_URL).ifBlank {
+            "https://play.google.com/store/apps/details?id=${context.packageName}"
+        }
+
+        _configState.value = SecurityConfig(
+            isKilled = isKilled,
+            killMessage = killMsg,
+            forceUpdate = forceUp,
+            minVersionCode = minVersion,
+            updateUrl = url
+        )
+        Log.i(TAG, "RemoteConfig applied: isKilled=$isKilled, isAppActive=$isAppActive, minVersion=$minVersion")
     }
 
     /**
@@ -239,14 +313,14 @@ fun FullScreenKillDialog(
                 }
 
                 Text(
-                    text = if (isForceUpdateOnly) "নতুন সংস্করণ আবশ্যক" else "অ্যাপ অ্যাক্সেস স্থগিত",
+                    text = if (isForceUpdateOnly) "নতুন সংস্করণ আবশ্যক" else "অ্যাপ অ্যাক্সেস সাময়িকভাবে স্থগিত",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     textAlign = TextAlign.Center
                 )
 
                 Text(
                     text = if (isForceUpdateOnly)
-                        "আপনার অ্যাপটির সংস্করণ পুরানো হয়ে গেছে। নতুন নিরাপত্তা ফিচার পেতে এখনই প্লে-স্টোর থেকে আপডেট করুন।"
+                        "আপনার অ্যাপটির সংস্করণ পুরানো হয়ে গেছে। নতুন নিরাপত্তা ও ফিচার পেতে এখনই গুগল প্লে-স্টোর থেকে আপডেট করুন।"
                     else
                         securityConfig.killMessage,
                     style = MaterialTheme.typography.bodyMedium.copy(
@@ -259,11 +333,14 @@ fun FullScreenKillDialog(
                 Button(
                     onClick = { onOpenPlayStore(securityConfig.updateUrl) },
                     shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isForceUpdateOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                 ) {
-                    Text(if (isForceUpdateOnly) "প্লে-স্টোর থেকে আপডেট করুন" else "অফিসিয়াল অ্যাপ পেজে যান")
+                    Text(if (isForceUpdateOnly) "গুগল প্লে থেকে আপডেট করুন" else "অফিসিয়াল অ্যাপ পেজে যান")
                 }
             }
         }
